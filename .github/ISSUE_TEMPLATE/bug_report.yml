@@ -6,12 +6,16 @@ body:
     attributes:
       value: |
         提交前请先看 README 的「已知限制」。反馈时**不要贴 Cookie / SESSDATA / 含个人信息的链接**。
+
+        > 📦 **推荐附上诊断日志**：App 内「设置 → 日志与反馈 → 导出最近一天的日志（ZIP）」，
+        > 然后把生成的 `bili-saver-logs-*.zip` 直接拖到下面的「诊断日志」一栏。日志已自动脱敏，
+        > 不含 Cookie / 账号昵称 / 视频标题等隐私内容，只含最近 24 小时运行日志、应用版本与设备型号。
   - type: input
     id: app-version
     attributes:
       label: 应用版本
-      description: 设置 → 关于 里显示的版本号与构建号
-      placeholder: 例如 1.0.0 (1)
+      description: 设置页顶栏徽章或「关于」里显示的版本号与构建号（开发版显示为「开发版 0.1」）
+      placeholder: 例如 1.0.0 (1) 或 dev.0.1 (4)
     validations:
       required: true
   - type: input
@@ -56,7 +60,10 @@ body:
   - type: textarea
     id: logs
     attributes:
-      label: 截图 / 日志（可选）
-      description: 截图或 logcat；记得打码 Cookie、链接里可能带的个人信息
+      label: 诊断日志（附件）/ 截图
+      description: |
+        推荐在 App「设置 → 日志与反馈」点「导出最近一天的日志（ZIP）」，把 bili-saver-logs-*.zip 直接拖到这里（或贴在评论里）。
+        日志已自动脱敏（不含 Cookie / SESSDATA / 账号信息 / 视频标题）；如需补充截图，请自行打码。
+      placeholder: 将导出 zip 拖到此处；也可写补充说明（不要贴 Cookie 或含个人信息的链接）
     validations:
       required: false
