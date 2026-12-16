@@ -1,0 +1,364 @@
+package com.evilflower.bilisave;
+
+import android.annotation.SuppressLint;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.PowerManager;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+public class MainActivity extends android.app.Activity {
+
+    private WebView web;
+    private DownloadManager dm;
+    private PowerManager.WakeLock wake;
+
+    @SuppressLint("SetJavaScriptEnabled")
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        Window w = getWindow();
+        w.setStatusBarColor(0xFFFFFFFF);
+        w.setNavigationBarColor(0xFFFFFFFF);
+        w.getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+
+        dm = DownloadManager.get(this);
+
+        web = new WebView(this);
+        web.setBackgroundColor(0xFFF5F5F7);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(true);
+        s.setAllowContentAccess(true);
+        s.setLoadsImagesAutomatically(true);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        s.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        s.setTextZoom(100);
+        web.setWebViewClient(new WebViewClient());
+        web.addJavascriptInterface(new Bridge(), "Native");
+        setContentView(web);
+        web.loadUrl("file:///android_asset/index.html");
+
+        // 从 B 站「分享」进来
+        try {
+            Intent it = getIntent();
+            if (it != null && Intent.ACTION_SEND.equals(it.getAction())) {
+                pendingText = it.getStringExtra(Intent.EXTRA_TEXT);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private String pendingText = "";
+
+    private static final int REQ_LOGIN = 1001;
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_LOGIN && resultCode == RESULT_OK) {
+            runOnUiThread(() -> {
+                try {
+                    web.evaluateJavascript("window.__loginDone&&window.__loginDone()", null);
+                } catch (Exception ignored) {}
+                Toast.makeText(this, "登录成功", Toast.LENGTH_SHORT).show();
+            });
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (intent != null && Intent.ACTION_SEND.equals(intent.getAction())) {
+            pendingText = intent.getStringExtra(Intent.EXTRA_TEXT);
+            if (web != null && pendingText != null) {
+                web.evaluateJavascript("window.__shared&&window.__shared("
+                        + JSONObject.quote(pendingText) + ")", null);
+            }
+        }
+    }
+
+    private void cb(String id, String json) {
+        final String js = "window.__cb&&window.__cb('" + id + "'," + JSONObject.quote(json) + ")";
+        runOnUiThread(() -> {
+            try {
+                web.evaluateJavascript(js, null);
+            } catch (Exception ignored) {}
+        });
+    }
+
+    private void acquireWake() {
+        try {
+            if (wake == null) {
+                PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+                wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bilisave:dl");
+                wake.setReferenceCounted(false);
+            }
+            if (!wake.isHeld()) wake.acquire(60 * 60 * 1000L);
+        } catch (Exception ignored) {}
+    }
+
+    private void releaseWake() {
+        try {
+            if (wake != null && wake.isHeld()) wake.release();
+        } catch (Exception ignored) {}
+    }
+
+    @Override
+    public void onBackPressed() {
+        web.evaluateJavascript("window.__back&&window.__back()", null);
+    }
+
+    private class Bridge {
+
+        @JavascriptInterface
+        public String tasks() {
+            if (dm.runningCount() == 0) runOnUiThread(MainActivity.this::releaseWake);
+            return dm.tasksJson();
+        }
+
+        @JavascriptInterface
+        public String config() {
+            return dm.configJson();
+        }
+
+        @JavascriptInterface
+        public void parse(String id, String url) {
+            new Thread(() -> {
+                JSONObject r = BiliApi.parse(url);
+                cb(id, r.toString());
+            }).start();
+        }
+
+        @JavascriptInterface
+        public void start(String id, String itemsJson) {
+            new Thread(() -> {
+                String res;
+                try {
+                    JSONArray arr = new JSONArray(itemsJson);
+                    res = dm.add(arr, null);
+                    if (arr.length() > 0) runOnUiThread(MainActivity.this::acquireWake);
+                } catch (Exception e) {
+                    res = "{\"ok\":false,\"msg\":\"参数错误\"}";
+                }
+                cb(id, res);
+            }).start();
+        }
+
+        @JavascriptInterface
+        public void saveConfig(String cfgJson) {
+            try {
+                JSONObject o = new JSONObject(cfgJson);
+                dm.saveConfig(o.optInt("threads", 8), o.optInt("maxTask", 2),
+                        o.optInt("qn", 80), o.optBoolean("danmaku", false),
+                        o.optBoolean("autoSave", true), o.optString("cookie", ""));
+            } catch (Exception ignored) {}
+        }
+
+        @JavascriptInterface
+        public void cancel(String id) {
+            dm.cancel(id);
+        }
+
+        @JavascriptInterface
+        public void retry(String id) {
+            dm.retry(id);
+        }
+
+        @JavascriptInterface
+        public void remove(String id) {
+            dm.remove(id);
+        }
+
+        @JavascriptInterface
+        public void clearDone() {
+            dm.clearDone();
+        }
+
+        @JavascriptInterface
+        public void open(String uri) {
+            if (uri == null || uri.length() == 0) return;
+            try {
+                Intent i = new Intent(Intent.ACTION_VIEW);
+                Uri u = Uri.parse(uri);
+                String mime = uri.endsWith(".m4a") || uri.endsWith(".mp3") ? "audio/*" : "video/*";
+                i.setDataAndType(u, mime);
+                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+            } catch (Exception e) {
+                toast("没有能打开它的播放器");
+            }
+        }
+
+        @JavascriptInterface
+        public void share(String uri, String name) {
+            if (uri == null || uri.length() == 0) return;
+            try {
+                Intent i = new Intent(Intent.ACTION_SEND);
+                i.setType(uri.endsWith(".m4a") ? "audio/mp4" : "video/mp4");
+                i.putExtra(Intent.EXTRA_STREAM, Uri.parse(uri));
+                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                startActivity(Intent.createChooser(i, name));
+            } catch (Exception e) {
+                toast("分享失败");
+            }
+        }
+
+        /** 打开外部链接（官网等） */
+        @JavascriptInterface
+        public void openUrl(String url) {
+            if (url == null || url.length() == 0) return;
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                } catch (Exception e) {
+                    Toast.makeText(MainActivity.this, "没有可打开链接的应用", Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void toast(final String msg) {
+            runOnUiThread(() -> Toast.makeText(MainActivity.this, msg, Toast.LENGTH_SHORT).show());
+        }
+
+        @JavascriptInterface
+        public void finish() {
+            runOnUiThread(() -> {
+                moveTaskToBack(true);
+            });
+        }
+
+        @JavascriptInterface
+        public void login() {
+            runOnUiThread(() -> {
+                Intent i = new Intent(MainActivity.this, LoginActivity.class);
+                startActivityForResult(i, REQ_LOGIN);
+            });
+        }
+
+        @JavascriptInterface
+        public void logout() {
+            dm.logout();
+            final String js = "window.__loginDone&&window.__loginDone()";
+            runOnUiThread(() -> {
+                try {
+                    web.evaluateJavascript(js, null);
+                } catch (Exception ignored) {}
+            });
+        }
+
+        /** 联网刷新一次账号信息（昵称、头像） */
+        @JavascriptInterface
+        public void refreshUser(String id) {
+            new Thread(() -> {
+                JSONObject nav = BiliApi.nav();
+                if (nav.optBoolean("isLogin", false)) {
+                    dm.saveCookie(dm.cookie, nav.optString("uname"), nav.optString("face"));
+                }
+                cb(id, nav.toString());
+            }).start();
+        }
+
+        /** 这个视频实际可选的清晰度（HDR / 4K / 8K 都靠它） */
+        @JavascriptInterface
+        public void qualities(String id, String kind, String bvid, String cid, String ep) {
+            new Thread(() -> {
+                String res;
+                try {
+                    res = BiliApi.qualities(kind, bvid == null ? "" : bvid,
+                            Long.parseLong(cid == null || cid.length() == 0 ? "0" : cid),
+                            Long.parseLong(ep == null || ep.length() == 0 ? "0" : ep)).toString();
+                } catch (Exception e) {
+                    res = "{\"ok\":false}";
+                }
+                cb(id, res);
+            }).start();
+        }
+
+        /** 某个清晰度的体积估算（下载前预览用） */
+        @JavascriptInterface
+        public void qualitySize(String id, String kind, String bvid, String cid, String ep, String qn) {
+            new Thread(() -> {
+                String res;
+                try {
+                    res = BiliApi.qualitySize(kind, bvid == null ? "" : bvid,
+                            Long.parseLong(cid == null || cid.length() == 0 ? "0" : cid),
+                            Long.parseLong(ep == null || ep.length() == 0 ? "0" : ep),
+                            Integer.parseInt(qn == null || qn.length() == 0 ? "0" : qn)).toString();
+                } catch (Exception e) {
+                    res = "{\"ok\":false}";
+                }
+                cb(id, res);
+            }).start();
+        }
+
+        /** 申请登录二维码 */
+        @JavascriptInterface
+        public void qrGenerate(String id) {
+            new Thread(() -> cb(id, BiliApi.qrGenerate().toString())).start();
+        }
+
+        /** 轮询扫码状态 */
+        @JavascriptInterface
+        public void qrPoll(String id, String key) {
+            new Thread(() -> cb(id, BiliApi.qrPoll(key).toString())).start();
+        }
+
+        /** 扫码成功后写入 Cookie 并校验 */
+        @JavascriptInterface
+        public void saveLogin(String id, String cookie) {
+            new Thread(() -> {
+                BiliApi.cookie = cookie;
+                JSONObject nav = BiliApi.nav();
+                if (nav.optBoolean("isLogin", false)) {
+                    dm.saveCookie(cookie, nav.optString("uname"), nav.optString("face"));
+                }
+                cb(id, nav.toString());
+            }).start();
+        }
+
+        @JavascriptInterface
+        public String pendingText() {
+            String t = pendingText == null ? "" : pendingText;
+            pendingText = "";
+            return t;
+        }
+
+        @JavascriptInterface
+        public String qualityList() {            JSONArray arr = new JSONArray();
+            int[][] qs = {{127, 0}, {126, 0}, {125, 0}, {120, 0}, {116, 0},
+                    {112, 0}, {80, 0}, {74, 0}, {64, 0}, {32, 0}, {16, 0}};
+            for (int[] q : qs) {
+                try {
+                    JSONObject o = new JSONObject();
+                    o.put("qn", q[0]);
+                    o.put("name", BiliApi.qualityName(q[0]));
+                    arr.put(o);
+                } catch (Exception ignored) {}
+            }
+            return arr.toString();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        releaseWake();
+        super.onDestroy();
+    }
+}

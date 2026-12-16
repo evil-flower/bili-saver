@@ -1,0 +1,2225 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>bili-saver · B 站下载器</title>
+<style>
+  :root{
+    --pink:#FB7299;
+    --pink-d:#e85c85;
+    --blue:#00AEEC;
+    --bg:#F5F5F7;
+    --card:#FFFFFF;
+    --text:#18191C;
+    --sub:#9499A0;
+    --line:#EDEDF0;
+    --green:#2AC864;
+    --red:#F5445B;
+    --radius:18px;
+    --ease-out:cubic-bezier(.22,.9,.24,1);
+    --ease-io:cubic-bezier(.5,0,.2,1);
+    --spring:cubic-bezier(.34,1.45,.5,1);
+    --springy:cubic-bezier(.26,1.32,.44,1);
+    --safe-b:env(safe-area-inset-bottom,0px);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0;height:100%;overflow:hidden}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif;
+    background:var(--bg);color:var(--text);font-size:15px;
+    -webkit-font-smoothing:antialiased;
+    user-select:none;
+  }
+  /* 底噪色晕：玻璃要有东西可透，纯白背景是糊不出质感的 */
+  body::before{
+    content:"";position:fixed;inset:-12%;z-index:0;pointer-events:none;
+    background:
+      radial-gradient(46% 30% at 12% 3%, rgba(251,114,153,.24), transparent 70%),
+      radial-gradient(42% 26% at 94% 10%, rgba(0,174,236,.20), transparent 72%),
+      radial-gradient(52% 26% at 48% 100%, rgba(138,120,255,.20), transparent 70%),
+      radial-gradient(70% 22% at 50% 108%, rgba(251,114,153,.34), transparent 72%);
+  }
+  input,textarea{user-select:text}
+
+  /* ---------- 顶栏（iOS 风格）----------
+     常驻半透明模糊玻璃，标题居中，两侧等宽占位。 */
+  .topbar{
+    position:fixed;top:0;left:0;right:0;height:calc(52px + env(safe-area-inset-top,0px));
+    padding-top:env(safe-area-inset-top,0px);
+    padding-left:14px;padding-right:14px;
+    background:linear-gradient(180deg,rgba(255,255,255,.62),rgba(255,255,255,.42));
+    -webkit-backdrop-filter:blur(14px) saturate(190%);
+    backdrop-filter:blur(14px) saturate(190%);
+    border-bottom:1px solid rgba(255,255,255,.55);
+    box-shadow:0 1px 0 rgba(24,25,28,.05), inset 0 1px 0 rgba(255,255,255,.85);
+    display:flex;align-items:center;z-index:30;
+  }
+  .topbar .tb-side{flex:1;min-width:0;display:flex;align-items:center}
+  .topbar .tb-side.right{justify-content:flex-end}
+  .topbar h1{font-size:17px;font-weight:600;margin:0;letter-spacing:.2px;white-space:nowrap}
+  .topbar h1 em{font-style:normal;color:var(--pink)}
+  .badge-ver{font-size:11px;color:var(--sub);border:1px solid var(--line);border-radius:20px;padding:2px 8px;
+             background:rgba(255,255,255,.5)}
+
+  /* ---------- 内容区 ---------- */
+  .page{
+    position:absolute;top:0;left:0;right:0;
+    bottom:0;overflow-y:auto;-webkit-overflow-scrolling:touch;
+    padding:calc(64px + env(safe-area-inset-top,0px)) 12px calc(122px + var(--safe-b));
+    display:none;z-index:1;contain:paint;
+    /* 竖向滚动交给浏览器，横向滑动手势由 JS 接管 */
+    touch-action:pan-y;
+  }
+  .page.on{display:block}
+  .page.anim-in{animation:pageIn .32s var(--ease-out) both}
+  .page.anim-out{display:block;animation:pageOut .2s var(--ease-io) both;pointer-events:none}
+  /* 左右滑动换页：邻页预置、松手后弹簧收尾 */
+  .page.sw-next{display:block;z-index:2;pointer-events:none}
+  .page.sw-anim{transition:transform .26s var(--springy)}
+  @keyframes pageIn{from{opacity:0;transform:translate3d(calc(var(--dir,1) * 26px),0,0) scale(.992)}
+                    to{opacity:1;transform:none}}
+  @keyframes pageOut{from{opacity:1}to{opacity:0}}
+  #page-parse{padding-bottom:calc(198px + var(--safe-b))}
+
+  .card{background:var(--card);border-radius:var(--radius);padding:16px;margin-bottom:12px;
+        box-shadow:0 1px 2px rgba(24,25,28,.04),0 4px 14px rgba(24,25,28,.035)}
+  .card h3{margin:0 0 10px;font-size:14px;font-weight:600;color:var(--text);display:flex;
+           align-items:center;justify-content:space-between}
+  .card h3 span.tip{font-size:12px;color:var(--sub);font-weight:400}
+
+  /* 输入 */
+  .urlbox{display:flex;gap:8px;align-items:stretch}
+  .urlbox input{
+    flex:1;min-width:0;border:1px solid var(--line);background:#F7F7F9;border-radius:10px;
+    padding:12px;font-size:14px;outline:none;color:var(--text);
+  }
+  .urlbox input:focus{border-color:var(--pink);background:#fff}
+  .btn{
+    border:0;border-radius:13px;padding:12px 16px;font-size:14px;font-weight:600;
+    background:#F1F2F4;color:var(--text);transition:.15s;white-space:nowrap;
+  }
+  .btn{transition:transform .22s var(--spring),opacity .18s var(--ease-out),background .18s var(--ease-out)}
+  .btn:active{transform:scale(.94);opacity:.86}
+  .btn.primary{background:var(--pink);color:#fff}
+  .btn.primary:disabled{background:#F5C2D0;color:#fff}
+  .btn.ghost{background:transparent;color:var(--pink);font-weight:500;padding:8px 10px}
+  .btn.sm{padding:8px 14px;font-size:13px;border-radius:9px}
+  .btn.danger{color:var(--red)}
+
+  .hint{font-size:12px;color:var(--sub);line-height:1.7;margin-top:8px}
+
+  /* 视频信息 */
+  .info{display:flex;gap:12px}
+  .info .cover{
+    width:110px;height:70px;border-radius:9px;background:#EFEFF2;flex:0 0 auto;overflow:hidden;
+    position:relative;
+  }
+  .info .cover img{width:100%;height:100%;object-fit:cover;display:block}
+  .info .meta{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:6px}
+  .info .meta .t{font-size:14px;font-weight:600;line-height:1.4;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .info .meta .s{font-size:12px;color:var(--sub)}
+
+  /* 清晰度 chips */
+  .chips{display:flex;gap:8px;flex-wrap:wrap;padding-bottom:2px}
+  .chip{
+    flex:0 0 auto;border:1px solid var(--line);background:#F7F7F9;border-radius:16px;
+    padding:7px 13px;font-size:13px;color:#61666D;line-height:1.25;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+    transition:background .18s var(--ease-out),color .18s var(--ease-out),
+               border-color .18s var(--ease-out),transform .18s var(--spring)
+  }
+  .chip:active{transform:scale(.93)}
+  .chip .cn{white-space:nowrap}
+  .chip .sz{font-size:10px;font-weight:400;color:#A9AEB5;letter-spacing:.1px;
+            white-space:nowrap;font-variant-numeric:tabular-nums;
+            font-feature-settings:"tnum";transition:color .18s var(--ease-out)}
+  .chip.on .sz{color:rgba(251,114,153,.82)}
+  .chip .sz.bad{color:#C4C8CE}
+  .chip .sz:empty{display:none}
+  .chip.on{background:rgba(251,114,153,.1);border-color:var(--pink);color:var(--pink);font-weight:600;
+           animation:chipPop .34s var(--spring)}
+  @keyframes chipPop{0%{transform:scale(.92)}60%{transform:scale(1.05)}100%{transform:scale(1)}}
+  /* 列表里每一集的预计体积 */
+  .isz{font-size:11px;color:#B4B8BF;margin-left:6px;font-variant-numeric:tabular-nums}
+
+  /* 列表 */
+  .group{margin-bottom:6px}
+  .group-head{
+    display:flex;align-items:center;justify-content:space-between;padding:10px 2px 8px;
+  }
+  .group-head .name{font-size:13px;font-weight:600;color:#61666D;display:flex;align-items:center;gap:6px}
+  .group-head .name::before{content:"";width:3px;height:13px;border-radius:2px;background:var(--pink)}
+  .item{
+    display:flex;align-items:center;gap:10px;padding:11px 2px;border-bottom:1px solid #F5F5F7;
+    transition:background .18s var(--ease-out);border-radius:8px;
+    content-visibility:auto;contain-intrinsic-size:auto 56px;
+  }
+  .item:active{background:#F6F6F8}
+  .item:last-child{border-bottom:0}
+  .item .cb{
+    width:20px;height:20px;border-radius:6px;border:1.5px solid #D3D6DB;flex:0 0 auto;
+    display:flex;align-items:center;justify-content:center;background:#fff;
+    transition:background .18s var(--ease-out),border-color .18s var(--ease-out),transform .2s var(--spring)
+  }
+  .item .cb.on{background:var(--pink);border-color:var(--pink);animation:cbPop .3s var(--spring)}
+  @keyframes cbPop{0%{transform:scale(.78)}62%{transform:scale(1.1)}100%{transform:scale(1)}}
+  .item .cb.on::after{content:"";width:5px;height:9px;border:2px solid #fff;border-top:0;border-left:0;
+    transform:rotate(45deg) translate(-1px,-1px)}
+  .item .txt{flex:1;min-width:0}
+  .item .txt .l1{font-size:14px;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .item .txt .l2{font-size:11px;color:var(--sub);margin-top:3px;display:flex;gap:8px;align-items:center}
+  .tag{font-size:10px;padding:1px 6px;border-radius:4px;background:#FFF1F5;color:var(--pink)}
+  .tag.vip{background:#FFF7E8;color:#E5A21B}
+
+  /* 底部主按钮 */
+  .actionbar{
+    position:fixed;left:16px;right:16px;bottom:calc(106px + var(--safe-b));
+    padding:8px;border-radius:22px;
+    background:linear-gradient(180deg,rgba(255,255,255,.78),rgba(255,255,255,.56));
+    -webkit-backdrop-filter:blur(14px) saturate(180%);
+    backdrop-filter:blur(14px) saturate(180%);
+    border:1px solid rgba(255,255,255,.82);
+    box-shadow:0 12px 28px rgba(24,25,28,.13), inset 0 1px 0 rgba(255,255,255,.95);
+    display:flex;gap:10px;align-items:center;z-index:20;
+    transform:translateY(150%) scale(.94);opacity:0;
+    transition:transform .38s var(--spring),opacity .24s var(--ease-out)
+  }
+  .actionbar.on{transform:translateY(0) scale(1);opacity:1}
+  .actionbar .cnt{font-size:12px;color:var(--sub);flex:0 0 auto}
+  .actionbar .btn{flex:1}
+
+  /* 任务卡 */
+  .task{padding:13px 14px}
+  .task .row1{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+  .task .name{font-size:14px;font-weight:500;line-height:1.4;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;flex:1}
+  .task .st{font-size:11px;padding:3px 8px;border-radius:6px;white-space:nowrap;background:#F1F2F4;color:#61666D}
+  .st.download{background:rgba(0,174,236,.1);color:var(--blue)}
+  .st.merge{background:rgba(251,114,153,.12);color:var(--pink)}
+  .st.done{background:rgba(42,200,100,.1);color:var(--green)}
+  .st.error{background:rgba(245,68,91,.1);color:var(--red)}
+  .bar{height:5px;border-radius:4px;background:#F1F2F4;margin:10px 0 7px;overflow:hidden}
+  .bar i{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,#FB7299,#FF9DB8);
+         width:0;transition:width .4s ease}
+  .bar.done i{background:var(--green)}
+  .bar.error i{background:var(--red)}
+  .task .row2{display:flex;justify-content:space-between;font-size:11px;color:var(--sub)}
+  .task .acts{display:flex;gap:8px;justify-content:flex-end;margin-top:10px}
+  .empty{text-align:center;color:var(--sub);font-size:13px;padding:60px 20px;line-height:2}
+  .empty .ico{font-size:40px;opacity:.35;display:block;margin-bottom:10px}
+
+  .seg{display:flex;background:#EDEDF0;border-radius:10px;padding:3px;margin-bottom:12px}
+  .seg div{flex:1;text-align:center;padding:8px;font-size:13px;color:#61666D;border-radius:8px;
+           transition:background .22s var(--ease-out),color .22s var(--ease-out),box-shadow .22s var(--ease-out)}
+  .seg div.on{background:#fff;color:var(--text);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+
+  /* 设置 */
+  .frow{display:flex;align-items:center;justify-content:space-between;padding:13px 0;border-bottom:1px solid #F5F5F7;
+        transition:background .18s var(--ease-out);border-radius:8px}
+  .frow:active{background:#F7F7F9}
+  .frow:last-child{border-bottom:0}
+  .frow .lab{font-size:14px}
+  .frow .lab small{display:block;font-size:11px;color:var(--sub);margin-top:3px;font-weight:400}
+  .stepper{display:flex;align-items:center;gap:0;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+  .stepper button{width:34px;height:32px;border:0;background:#F7F7F9;font-size:17px;color:#61666D;
+                  transition:background .16s var(--ease-out),transform .18s var(--spring)}
+  .stepper button:active{background:#ECEDF0;transform:scale(.9)}
+  .stepper span{width:42px;text-align:center;font-size:14px;font-weight:600}
+  .switch{width:48px;height:28px;border-radius:20px;background:#E3E5E8;position:relative;
+          transition:background .26s var(--ease-out);flex:0 0 auto}
+  .switch.on{background:var(--pink)}
+  .switch i{position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;
+            transition:left .3s var(--spring),width .2s var(--ease-out);box-shadow:0 1px 3px rgba(0,0,0,.15)}
+  .switch:active i{width:26px}
+  .switch.on i{left:23px}
+  textarea.area, input.area{
+    width:100%;border:1px solid var(--line);background:#F7F7F9;border-radius:10px;padding:10px;
+    font-size:12px;font-family:ui-monospace,Menlo,Consolas,monospace;resize:vertical;min-height:64px;
+    outline:none;color:var(--text);line-height:1.5
+  }
+  input.area{min-height:0;height:44px;letter-spacing:1px}
+  textarea.area:focus, input.area:focus{border-color:var(--pink);background:#fff}
+
+  /* ---------- 底部导航：iOS26 液态玻璃悬浮胶囊 ----------
+     参数与 Compose 版同源：左右 16dp、底部留 24dp 安全区、胶囊高 72dp、
+     圆角 36dp、内部 6px 留白、透镜圆角 27dp。不贴屏幕底边。 */
+  .tabbar{
+    position:fixed;left:16px;right:16px;bottom:calc(24px + var(--safe-b));
+    height:72px;padding:0 6px;border-radius:36px;
+    /* 乳白基底：白色内容滚到底下时仍能读出胶囊轮廓 */
+    background:rgba(255,255,255,.18);
+    /* ② Backdrop 采样：模糊的是底栏背后的滚动内容，不是底栏自己 */
+    -webkit-backdrop-filter:blur(22px) saturate(200%);
+    backdrop-filter:blur(22px) saturate(200%);
+    /* 弥散阴影：大而软，只留悬浮感，不要糊成第二条底栏 */
+    box-shadow:0 20px 30px -14px rgba(69,72,79,.20),
+               0 10px 16px -10px rgba(69,72,79,.10),
+               inset 0 -14px 24px -20px rgba(24,25,28,.16);
+    display:flex;z-index:40;overflow:hidden;
+  }
+  /* 玻璃体积：顶部反光 → 中部透光 → 底部环境反射 + 镜面高光 */
+  .tabbar::after{
+    content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:0;
+    background:
+      radial-gradient(130% 62% at 50% -6%,rgba(255,255,255,.50),transparent 60%),
+      linear-gradient(180deg,
+        rgba(255,255,255,.36) 0%,rgba(255,255,255,.13) 20%,
+        rgba(255,255,255,.04) 64%,rgba(255,255,255,.16) 100%);
+  }
+  /* 1px 渐变描边：左上偏白、右下透明，模拟玻璃厚度与折射 */
+  .tabbar::before{
+    content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;z-index:1;
+    background:linear-gradient(155deg,
+      rgba(255,255,255,.98) 0%,rgba(255,255,255,.22) 38%,
+      rgba(255,255,255,.30) 62%,rgba(255,255,255,.92) 100%);
+    -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+    -webkit-mask-composite:xor;mask-composite:exclude;
+  }
+  /* 液态玻璃里那团会滑动的"水" */
+  .liquid{
+    position:absolute;top:0;bottom:0;left:6px;width:calc(100% / 3);z-index:2;
+    transform:translate3d(var(--tx,0),0,0);
+    will-change:transform;pointer-events:none;
+  }
+  .liquid i{
+    /* 液体拖尾：运动方向的后缘拉得比前缘长，看起来像被拽着走的一团水 */
+    position:absolute;left:calc(6px - var(--sl,0px));right:calc(6px - var(--sr,0px));
+    top:6px;bottom:6px;border-radius:27px;display:block;
+    /* 透镜本体：上亮 → 中透 → 下反光，拖动时整体更实一点 */
+    background:linear-gradient(180deg,
+      rgba(255,255,255,.62) 0%,rgba(255,255,255,.30) 38%,
+      rgba(255,255,255,.22) 72%,rgba(255,255,255,.48) 100%);
+    -webkit-backdrop-filter:blur(7px) saturate(190%) brightness(1.04);
+    backdrop-filter:blur(7px) saturate(190%) brightness(1.04);
+    /* 1px 高光描边 + ③ 低强度色散（左蓝右粉）+ ④ 菲涅尔上缘 */
+    box-shadow:
+      0 2px 6px rgba(24,25,28,.08),
+      inset 0 1px 0 rgba(255,255,255,.95),
+      inset 0 -1px 0 rgba(255,255,255,.40),
+      inset 2px 0 5px -3px rgba(139,191,255,.38),
+      inset -2px 0 5px -3px rgba(255,159,197,.32),
+      0 0 0 1px rgba(255,255,255,.42);
+    /* 位移和形变都由 JS 弹簧逐帧驱动（--sx/--sy），CSS 不再做过渡 */
+    transform:scale(var(--sx,1),var(--sy,1));
+  }
+  /* ① SDF 柔边：外扩一层同色虚化，让边界"化开"，不是硬切 */
+  .liquid i::before{
+    content:"";position:absolute;inset:-4px;border-radius:31px;z-index:-1;
+    background:radial-gradient(120% 120% at 50% 0%,rgba(255,255,255,.80),rgba(255,255,255,.26) 60%,rgba(255,255,255,0) 78%);
+    filter:blur(7px);opacity:.9;
+  }
+  /* 镜面高光：跟着玻璃走，并随运动反向滞后一点，像玻璃里的液体还没跟上 */
+  .liquid i::after{
+    content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+    background:
+      linear-gradient(180deg,rgba(255,255,255,.34),rgba(255,255,255,0) 42%),
+      radial-gradient(130% 68% at calc(50% + var(--gx,0px)) -18%,rgba(255,255,255,.52),transparent 64%),
+      radial-gradient(64% 46% at calc(32% + var(--gx,0px)) 112%,rgba(255,255,255,.34),transparent 72%);
+  }
+  /* 底栏不再用 keyframe 弹动——缩放由滑块运动状态逐帧驱动：
+     滑块移动时整条玻璃微微胀大，停稳即收回，一次点击只弹一下。 */
+  .tabbar.dragging{z-index:41}
+  /* Ripple burst：点击时从触点荡开一圈玻璃反光，不是安卓水波纹 */
+  .tabbar .rip{
+    position:absolute;width:120px;height:120px;margin:-60px 0 0 -60px;border-radius:50%;
+    pointer-events:none;z-index:1;
+    background:radial-gradient(circle,rgba(255,255,255,.85),rgba(255,255,255,.22) 55%,rgba(255,255,255,0) 72%);
+    animation:ripOut .58s cubic-bezier(.22,.9,.24,1) forwards;
+  }
+  @keyframes ripOut{
+    from{transform:scale(.18);opacity:.75}
+    to{transform:scale(2.4);opacity:0}
+  }
+
+  .tabbar > div[data-t]{
+    flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+    font-size:10px;color:#8A8D93;position:relative;z-index:2;border-radius:27px;
+    /* 颜色由 JS 按"被玻璃盖住的比例"逐帧插值，这里不能再加 color 过渡抢占 */
+    transition:transform .16s;
+  }
+  /* 不要安卓水波纹，用缩放代替按压反馈 */
+  .tabbar > div[data-t]:active{transform:scale(.94)}
+  .tabbar > div[data-t].on{font-weight:600}
+  .tabbar svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.7;
+    stroke-linecap:round;stroke-linejoin:round;transition:transform .3s cubic-bezier(.34,1.32,.58,1)}
+  .tabbar > div[data-t].on svg{transform:translateY(-1px) scale(1.06);stroke-width:1.9}
+  .tabbar .dot{position:absolute;top:3px;left:calc(50% + 6px);min-width:15px;height:15px;border-radius:8px;
+    background:var(--pink);color:#fff;font-size:9px;line-height:15px;text-align:center;padding:0 4px;display:none}
+  .tabbar .dot.on{display:block}
+
+  /* 页面切换的 300ms 内只降低玻璃成本，不再整块撤掉模糊——
+     "撤掉"会让顶栏/底栏在切换瞬间变成全透明再闪回来。 */
+  body.anim .actionbar,body.anim .fbar,body.anim .card{
+    -webkit-backdrop-filter:blur(6px) saturate(150%) !important;
+    backdrop-filter:blur(6px) saturate(150%) !important
+  }
+  body.anim .page.anim-in,body.anim .page.anim-out{will-change:transform,opacity}
+
+  /* 入场动画（卡片 / 任务 / 解析结果） */
+  @keyframes fadeUp{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+  #result.anim > .card{animation:fadeUp .36s var(--ease-out) both}
+  .card.task.anim{animation:fadeUp .38s var(--ease-out) both}
+
+  /* 全屏二级页（关于） */
+  .fullpage{position:fixed;inset:0;background:var(--bg);z-index:70;display:none;flex-direction:column;overflow:hidden}
+  .fullpage.on{display:flex;animation:slideIn .34s var(--ease-out) both}
+  .fullpage.closing{display:flex;animation:slideOut .24s var(--ease-io) both}
+  @keyframes slideIn{from{transform:translateX(100%)}to{transform:translateX(0)}}
+  @keyframes slideOut{from{transform:translateX(0)}to{transform:translateX(100%)}}
+  .fbar{height:calc(52px + env(safe-area-inset-top,0px));padding-top:env(safe-area-inset-top,0px);
+        background:linear-gradient(180deg,rgba(255,255,255,.74),rgba(255,255,255,.58));
+        -webkit-backdrop-filter:blur(20px) saturate(190%);
+        backdrop-filter:blur(20px) saturate(190%);
+        border-bottom:1px solid rgba(255,255,255,.6);
+        display:flex;align-items:center;justify-content:space-between;
+        padding-left:14px;padding-right:14px;flex:0 0 auto;position:relative;z-index:2}
+  .fback{font-size:15px;color:var(--pink);width:70px;transition:transform .18s var(--spring),opacity .18s}
+  .fback:active{transform:scale(.9);opacity:.6}
+  .ftitle{font-size:16px;font-weight:600}
+  .fright{width:70px}
+  .fbody{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;position:relative;z-index:1;
+         padding:12px 12px calc(24px + var(--safe-b))}
+  .hero{text-align:center;padding:24px 14px 18px}
+  .hero svg{display:block;margin:0 auto 12px}
+  .hname{font-size:17px;font-weight:600}
+  .hver{font-size:12px;color:var(--sub);margin-top:5px}
+  .hdesc{font-size:12px;color:#61666D;margin-top:10px;line-height:1.65}
+  .legal p{margin:0 0 11px;font-size:13px;line-height:1.85;color:#3D3F43}
+  .legal p:last-child{margin-bottom:0}
+  .legal b{font-weight:600;color:var(--text)}
+  .legal .warn{background:#FFF6F0;border-left:3px solid #FF9760;color:#8A4B22;
+               padding:9px 11px;border-radius:0 8px 8px 0}
+  .legal .dim{color:#9499A0;font-size:12px}
+  .legal a{color:var(--blue);text-decoration:none;word-break:break-all}
+  .aboutico{width:46px;height:46px;flex:0 0 auto}
+  .aboutico svg{display:block}
+
+  /* 更新日志 */
+  .logitem{padding:11px 0;border-bottom:1px solid #F5F5F7}
+  .logitem:last-child{border-bottom:0;padding-bottom:2px}
+  .logitem .lv{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600}
+  .logitem .lv em{font-style:normal;font-size:10px;padding:1px 6px;border-radius:4px;
+                  background:rgba(251,114,153,.12);color:var(--pink);font-weight:500}
+  .logitem .lv .ld{font-size:11px;color:var(--sub);margin-left:auto;font-weight:400}
+  .logitem ul{margin:6px 0 0;padding-left:16px;font-size:12px;color:#61666D;line-height:1.85}
+  .logitem.old .lv{color:#9499A0}
+  .logitem.old ul{color:#A8ABB2}
+
+  /* 账号 */
+  .user{display:flex;align-items:center;gap:12px}
+  .user img{width:52px;height:52px;border-radius:50%;background:#EFEFF2;object-fit:cover;flex:0 0 auto}
+  .user .uinfo{min-width:0;flex:1}
+  .user .un{font-size:16px;font-weight:600;margin-bottom:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .user .us{font-size:12px;color:var(--sub)}
+  #cookieCard .user img{width:46px;height:46px}
+  #cookieCard .user .un{font-size:15px;margin-bottom:3px}
+  .user .chev{font-size:20px;color:#C9CBD0;flex:0 0 auto;padding-left:6px}
+
+  .toast{    position:fixed;left:50%;bottom:calc(120px + var(--safe-b));transform:translateX(-50%) translateY(10px);
+    background:rgba(0,0,0,.82);color:#fff;font-size:13px;padding:10px 18px;border-radius:22px;
+    opacity:0;transition:.22s;z-index:99;pointer-events:none;max-width:80%;text-align:center
+  }
+  .toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+
+  .overlay{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:50;display:none;align-items:flex-end}
+  .overlay.on{display:flex;animation:bdIn .24s var(--ease-out) both}
+  .overlay.closing{display:flex;animation:bdOut .22s var(--ease-io) both}
+  .overlay.on .sheet{animation:sheetIn .36s var(--springy) both}
+  .overlay.closing .sheet{animation:sheetOut .22s var(--ease-io) both}
+  @keyframes bdIn{from{opacity:0}to{opacity:1}}
+  @keyframes bdOut{from{opacity:1}to{opacity:0}}
+  @keyframes sheetIn{from{transform:translateY(100%)}to{transform:none}}
+  @keyframes sheetOut{from{transform:none}to{transform:translateY(100%)}}
+  .overlay.center{align-items:center;justify-content:center;padding:24px}
+  .qrsheet{background:#fff;border-radius:18px;padding:22px 20px 18px;width:100%;max-width:330px;
+           text-align:center}
+  #qrOverlay.on .qrsheet{animation:popIn .34s var(--springy) both}
+  #qrOverlay.closing .qrsheet{animation:popOut .2s var(--ease-io) both}
+  @keyframes popIn{from{opacity:0;transform:scale(.88) translateY(12px)}to{opacity:1;transform:none}}
+  @keyframes popOut{from{opacity:1;transform:none}to{opacity:0;transform:scale(.94)}}
+  @keyframes pop{from{transform:scale(.94);opacity:.4}to{transform:scale(1);opacity:1}}
+  .qrwrap{width:200px;height:200px;margin:0 auto;display:flex;align-items:center;justify-content:center;
+          border-radius:10px;background:#fff}
+  .qrwrap canvas,.qrwrap img{width:200px!important;height:200px!important;display:block}
+  .qrstatus{font-size:14px;font-weight:600;margin-top:16px;color:var(--text)}
+  .qrstatus.ok{color:var(--green)}
+  .sheet{background:#fff;width:100%;border-radius:18px 18px 0 0;padding:18px 16px calc(18px + var(--safe-b));
+         max-height:70vh;overflow-y:auto}
+  @keyframes up{from{transform:translateY(100%)}to{transform:translateY(0)}}
+  .sheet h4{margin:0 0 12px;font-size:15px;text-align:center}
+  .sheet .frow[data-qn]{padding:14px 4px}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <span class="tb-side"></span>
+  <h1>bili-saver <em>下载器</em></h1>
+  <span class="tb-side right"><span class="badge-ver" id="ver">v1.0</span></span>
+</div>
+
+<!-- ================= 解析 ================= -->
+<div class="page on" id="page-parse">
+  <div class="card">
+    <h3>视频链接 <span class="tip">BV号 / av号 / ep / ss / b23.tv</span></h3>
+    <div class="urlbox">
+      <input id="url" type="text" placeholder="粘贴 B 站视频链接" inputmode="text"
+             autocomplete="off" autocorrect="off" spellcheck="false">
+      <button class="btn primary" id="btnParse">解析</button>
+    </div>
+    <div class="hint" id="parseHint">支持普通视频、分P、UP主合集、番剧与影视；从 B 站 App「分享 → 复制链接」后再回来粘贴。</div>
+  </div>
+
+  <div id="result"></div>
+
+  <div class="card" id="cookieCard" onclick="go('setting')">
+    <div class="user">
+      <img id="avatarTop" class="av" alt="" referrerpolicy="no-referrer">
+      <div class="uinfo">
+        <div class="un" id="unameTop">未登录</div>
+        <div class="us" id="ckState">点此登录，解锁 1080P / 4K</div>
+      </div>
+      <div class="chev">›</div>
+    </div>
+  </div>
+</div>
+
+<div class="actionbar" id="actionbar">
+  <div class="cnt" id="selCount">已选 0 项</div>
+  <button class="btn primary" id="btnStart">开始下载</button>
+</div>
+
+<!-- ================= 下载 ================= -->
+<div class="page" id="page-tasks">
+  <div class="seg" id="segFilter">
+    <div class="on" data-f="all">全部</div>
+    <div data-f="running">进行中</div>
+    <div data-f="done">已完成</div>
+  </div>
+  <div id="taskList"></div>
+</div>
+
+<!-- ================= 设置 ================= -->
+<div class="page" id="page-setting">
+  <div class="card">
+    <h3>下载</h3>
+    <div class="frow">
+      <div class="lab">默认清晰度<small>取不到时会自动降级</small></div>
+      <button class="btn sm" id="btnQn">1080P 高清 ›</button>
+    </div>
+    <div class="frow">
+      <div class="lab">单任务线程数<small>多线程分段加速</small></div>
+      <div class="stepper" data-k="threads"><button data-d="-1">−</button><span>8</span><button data-d="1">+</button></div>
+    </div>
+    <div class="frow">
+      <div class="lab">同时下载数</div>
+      <div class="stepper" data-k="maxTask"><button data-d="-1">−</button><span>2</span><button data-d="1">+</button></div>
+    </div>
+    <div class="frow">
+      <div class="lab">保存到系统「下载」目录<small>Download/bili-saver，相册和文件管理器可见</small></div>
+      <div class="switch on" data-k="autoSave"><i></i></div>
+    </div>
+    <div class="frow">
+      <div class="lab">同时下载弹幕<small>保存为 xml 文件</small></div>
+      <div class="switch" data-k="danmaku"><i></i></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>账号 <span class="tip" id="loginState">未登录</span></h3>
+
+    <div id="notLogin">
+      <button class="btn primary" id="btnLogin" style="width:100%;padding:14px">一键登录</button>
+      <button class="btn" id="btnQR" style="width:100%;padding:13px;margin-top:10px">扫码登录</button>
+      <div class="hint">
+        <b>一键登录</b>：直接打开 B 站官方登录页（手机号 / 短信 / 密码），登录完自动回填。<br>
+        <b>扫码登录</b>：只显示二维码，用 B 站 App 扫，扫完自动登录。
+      </div>
+    </div>
+
+    <div id="loggedIn" style="display:none">
+      <div class="user">
+        <img id="avatar" alt="" referrerpolicy="no-referrer">
+        <div class="uinfo">
+          <div class="un" id="uname">—</div>
+          <div class="us">已登录 · 可下载高清晰度</div>
+        </div>
+      </div>
+      <div style="display:flex;gap:10px;margin-top:12px">
+        <button class="btn sm" id="btnRefresh" style="flex:1">刷新信息</button>
+        <button class="btn sm danger" id="btnLogout" style="flex:1;background:#FFF0F2">退出登录</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>手动填 Cookie <span class="tip">高级</span></h3>
+    <input class="area" id="cookie" type="password" placeholder="SESSDATA=xxxxxx; bili_jct=xxxxxx;"
+           autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false">
+    <div class="hint">
+      一般不用管，上面的登录方式会自动写入。要手动填的话：电脑浏览器登录 b 站 → F12 → Application → Cookies → 复制 <b>SESSDATA</b>。<br>
+      内容已用星号遮挡，避免录屏 / 截图时泄露账号登录态。
+    </div>
+  </div>
+
+  <div class="card" id="aboutCard" onclick="openAbout()">
+    <div class="user">
+      <div class="aboutico">
+        <svg viewBox="0 0 512 512" width="46" height="46">
+          <defs>
+            <linearGradient id="aboutGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#FF9DBC"/>
+              <stop offset="1" stop-color="#E94E7C"/>
+            </linearGradient>
+          </defs>
+          <rect width="512" height="512" rx="118" fill="url(#aboutGrad)"/>
+          <path d="M256 132 L256 300" fill="none" stroke="#fff" stroke-width="54" stroke-linecap="round"/>
+          <path d="M174 232 L256 314 L338 232" fill="none" stroke="#fff" stroke-width="54"
+                stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M160 380 L352 380" fill="none" stroke="#fff" stroke-width="48" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div class="uinfo">
+        <div class="un">关于 bili-saver</div>
+        <div class="us" id="aboutSub">版本 · 更新日志 · 版权声明</div>
+      </div>
+      <div class="chev">›</div>
+    </div>
+  </div>
+  <div style="height:10px"></div>
+</div>
+
+<!-- ================= 关于（全屏） ================= -->
+<div class="fullpage" id="aboutPage">
+  <div class="fbar">
+    <div class="fback" onclick="closeAbout()">‹ 返回</div>
+    <div class="ftitle">关于</div>
+    <div class="fright"></div>
+  </div>
+  <div class="fbody">
+    <div class="card hero">
+      <svg viewBox="0 0 512 512" width="76" height="76">
+        <defs>
+          <linearGradient id="aboutGrad2" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#FF9DBC"/>
+            <stop offset="1" stop-color="#E94E7C"/>
+          </linearGradient>
+        </defs>
+        <rect width="512" height="512" rx="118" fill="url(#aboutGrad2)"/>
+        <path d="M256 132 L256 300" fill="none" stroke="#fff" stroke-width="54" stroke-linecap="round"/>
+        <path d="M174 232 L256 314 L338 232" fill="none" stroke="#fff" stroke-width="54"
+              stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M160 380 L352 380" fill="none" stroke="#fff" stroke-width="48" stroke-linecap="round"/>
+      </svg>
+      <div class="hname">bili-saver</div>
+      <div class="hver" id="aboutVer">v1.6</div>
+      <div class="hdesc">独立开源安卓 B 站下载器 · 非官方</div>
+    </div>
+
+    <div class="card">
+      <h3>版权与声明</h3>
+      <div class="legal">
+        <p>bili-saver 是一款独立开发的开源安卓应用，用于解析并下载哔哩哔哩平台的公开视频，方便个人离线观看与备份。</p>
+        <p>本软件与哔哩哔哩（Bilibili）官方无任何关联，属于第三方非官方工具。</p>
+        <p class="warn">请遵守平台用户协议与相关法律法规，仅供个人学习与备份使用，请勿传播下载内容，不得用于任何商业用途；视频版权归原作者与平台所有。</p>
+        <p>本项目以 <b>GPL-3.0</b> 协议开源；内置的 qrcode.min.js 来自 qrcodejs（MIT），仅用于本地渲染登录二维码。</p>
+        <p>开源地址：<a href="javascript:void(0)" onclick="openRepo()">https://github.com/evil-flower/bili-saver</a></p>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>更新日志 <span class="tip" id="logVer"></span></h3>
+      <div id="changelog"></div>
+    </div>
+    <div style="height:16px"></div>
+  </div>
+</div>
+
+<!-- ================= 底部导航 ================= -->
+<div class="tabbar" id="tabbar">
+  <div class="liquid" id="liquid"><i></i></div>
+  <div class="on" data-t="parse">
+    <svg viewBox="0 0 24 24"><path d="M10.5 13.5a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.7 1.7"/><path d="M13.5 10.5a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.7-1.7"/></svg>
+    <span>解析</span>
+  </div>
+  <div data-t="tasks">
+    <svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M4 20h16"/></svg>
+    <span>下载</span>
+    <b class="dot" id="dot">0</b>
+  </div>
+  <div data-t="setting">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></svg>
+    <span>设置</span>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<div class="overlay" id="overlay"><div class="sheet" id="sheet"></div></div>
+
+<div class="overlay center" id="qrOverlay">
+  <div class="qrsheet">
+    <div class="qrwrap"><div id="qrbox"></div></div>
+    <div class="qrstatus" id="qrStatus">正在获取二维码…</div>
+    <div style="display:flex;gap:10px;margin-top:14px">
+      <button class="btn sm" id="qrRefresh">刷新二维码</button>
+      <button class="btn sm" id="qrClose">关闭</button>
+    </div>
+    <div class="hint" style="text-align:center;margin-top:10px">用 B 站 App 扫一扫，扫完在手机上点「确认登录」</div>
+  </div>
+</div>
+
+<script src="qrcode.min.js"></script>
+<script>
+/* ============================================================
+   桥接
+============================================================ */
+/* 浏览器里预览用（真机上 Native 一定存在，这段不会执行） */
+if (typeof Native === 'undefined') {
+  window.Native = (function () {
+    var tasks = [];
+    return {
+      config: function () {
+        return JSON.stringify({ threads: 8, maxTask: 2, qn: 80, danmaku: false, autoSave: true, cookie: '', isLogin: false, uname: '', face: '', version: '1.0.0', versionCode: 1 });
+      },
+      login: function () { toast('真机上会打开 B 站登录页'); },
+      openUrl: function (u) { toast('浏览器打开 ' + u); },
+      qualities: function (id) {
+        setTimeout(function () {
+          window.__cb(id, JSON.stringify({
+            ok: true, items: [
+              { qn: 125, name: '真彩 HDR' }, { qn: 120, name: '超清 4K' },
+              { qn: 116, name: '1080P 60帧' }, { qn: 80, name: '1080P 高清' },
+              { qn: 64, name: '720P 准高清' }, { qn: 32, name: '480P 标清' }
+            ]
+          }));
+        }, 200);
+      },
+      qualitySize: function (id, kind, bvid, cid, ep, qn) {
+        var q = parseInt(qn, 10) || 80;
+        var bps = { 116: 8200000, 112: 6800000, 80: 4200000, 64: 2100000, 32: 1050000, 16: 520000 };
+        var dur = 7920, abps = 160000;
+        setTimeout(function () {
+          if (!bps[q]) {
+            window.__cb(id, JSON.stringify({ ok: false, qn: q, msg: '该清晰度需要大会员' }));
+            return;
+          }
+          window.__cb(id, JSON.stringify({
+            ok: true, qn: q, vbps: bps[q], abps: abps, dur: dur, source: 'bandwidth',
+            bytes: Math.round((bps[q] + abps) * dur / 8),
+            abytes: Math.round(abps * dur / 8)
+          }));
+        }, 180);
+      },
+      qrGenerate: function (id) {        setTimeout(function () {
+          window.__cb(id, JSON.stringify({
+            ok: true, key: 'MOCK',
+            url: 'https://passport.bilibili.com/h5-app/passport/login/scan?navhide=1&qrcode_key=MOCKKEY'
+          }));
+        }, 300);
+      },
+      qrPoll: function (id) {
+        setTimeout(function () {
+          window.__cb(id, JSON.stringify({ ok: true, code: 86101, msg: '未扫码' }));
+        }, 80);
+      },
+      saveLogin: function (id) {
+        setTimeout(function () {
+          window.__cb(id, JSON.stringify({ isLogin: true, uname: '演示账号' }));
+        }, 200);
+      },
+      logout: function () { window.__loginDone && window.__loginDone(); },
+      refreshUser: function (id) { setTimeout(function () { window.__cb(id, '{"isLogin":false}'); }, 200); },
+      tasks: function () { return JSON.stringify(tasks); },
+      pendingText: function () { return ''; },
+      parse: function (id) {
+        setTimeout(function () {
+          window.__cb(id, JSON.stringify({
+            ok: true, kind: 'pgc', title: '让子弹飞', owner: '电影 / 喜剧', cover: '', count: 5,
+            groups: [
+              { name: '剧集 (3)', items: [
+                { bvid: '', cid: 111, ep: 1, title: '第1集 普通话', dur: 7920, badge: '会员' },
+                { bvid: '', cid: 112, ep: 2, title: '第1集 四川话', dur: 7860, badge: '会员' },
+                { bvid: '', cid: 113, ep: 3, title: '第2集 普通话', dur: 8010, badge: '' }
+              ]},
+              { name: '预告花絮', items: [
+                { bvid: '', cid: 121, ep: 4, title: '预告片：麻匪进城', dur: 96, badge: '' },
+                { bvid: '', cid: 122, ep: 5, title: '精彩看点：鸿门宴', dur: 132, badge: '' }
+              ]}
+            ]
+          }));
+        }, 500);
+      },
+      start: function (id, items) {
+        var arr = JSON.parse(items);
+        arr.forEach(function (it, i) {
+          tasks.unshift({ id: 'M' + i, name: it.title, status: 'download', statusText: '下载中',
+            quality: '1080P 高清', done: 1200000 * (i + 1), total: 226000000, speed: 3800000, progress: 0.6 });
+        });
+        setTimeout(function () { window.__cb(id, '{"ok":true}'); }, 200);
+      },
+      saveConfig: function () {}, cancel: function () {}, retry: function () {},
+      remove: function () {}, clearDone: function () {}, open: function () {}, share: function () {},
+      toast: function (m) { toast(m); }, finish: function () {}, qualityList: function () { return '[]'; }
+    };
+  })();
+}
+
+var seq = 0, pending = {};
+window.__cb = function (id, json) {
+  var f = pending[id];
+  if (f) { delete pending[id]; try { f(JSON.parse(json)); } catch (e) { f(null); } }
+};
+function call(method) {
+  var args = Array.prototype.slice.call(arguments, 1);
+  return new Promise(function (resolve) {
+    var id = 'c' + (++seq);
+    pending[id] = resolve;
+    try { Native[method].apply(Native, [id].concat(args.map(String))); }
+    catch (e) { delete pending[id]; resolve(null); }
+  });
+}
+function sync(method) {
+  try { return JSON.parse(Native[method]()); } catch (e) { return null; }
+}
+
+/* ============================================================
+   状态
+============================================================ */
+var S = {
+  tab: 'parse',
+  cfg: { threads: 8, maxTask: 2, qn: 80, danmaku: false, autoSave: true, cookie: '' },
+  parsed: null,
+  qnList: null,     // 当前视频真实可选的清晰度（接口返回），null 表示还没拿到
+  sizes: {},        // 当前解析对象：qn -> { loading | ok, bytes, abytes, vbps, abps, dur, need }
+  sizeCache: {},    // 「条目key|qn」 -> 估算结果（同一视频重复解析不再请求）
+  sel: {},          // key -> item
+  audioOnly: false,
+  tasks: [],
+  filter: 'all',
+  qnList: []
+};
+var QN_ORDER = [127, 126, 125, 120, 116, 112, 80, 74, 64, 32, 16];
+var QN_ALL = [0].concat(QN_ORDER);   // 0 = 自动（最高可用）
+
+function $(s) { return document.querySelector(s); }
+function $$(s) { return Array.prototype.slice.call(document.querySelectorAll(s)); }
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+var toastTimer;
+function toast(msg) {
+  var t = $('#toast');
+  t.textContent = msg; t.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function () { t.classList.remove('on'); }, 1900);
+}
+function dur(sec) {
+  sec = Math.round(sec || 0);
+  if (sec < 60) return sec + '秒';
+  var m = Math.floor(sec / 60), s = sec % 60;
+  if (m < 60) return m + '分' + (s < 10 ? '0' : '') + s + '秒';
+  var h = Math.floor(m / 60); m = m % 60;
+  return h + '小时' + (m < 10 ? '0' : '') + m + '分';
+}
+function size(b) {
+  b = b || 0;
+  if (b <= 0) return '0 B';
+  var u = ['B', 'KB', 'MB', 'GB'], i = 0, v = b;
+  while (v >= 1024 && i < 3) { v /= 1024; i++; }
+  return v.toFixed(1) + ' ' + u[i];
+}
+
+/* ============================================================
+   导航
+============================================================ */
+/* 底栏有 6px 内边距，胶囊必须按"内容框"算：宽度 = (clientWidth - 12) / 格数，
+   左边从 6px 起，这样每一格才能和图标严格对齐。 */
+function tabMetrics() {
+  var bar = $('#tabbar'), lq = $('#liquid');
+  var items = bar ? bar.querySelectorAll('div[data-t]') : [];
+  var n = items.length || 3;
+  var cw = bar.clientWidth - 12;
+  return { bar: bar, lq: lq, items: items, n: n, tabW: cw / n };
+}
+
+/* ============ 液态滑块 ============
+   两种运动状态：
+   · follow（跟手/跟页面滑动）——一阶低通跟随，带黏滞滞后，不会过冲，像被拽着的一团液体；
+   · spring（松手后）——接近临界阻尼的软弹簧，只留一点点回弹，不再是果冻。
+   形变全部由速度驱动：拉长 + 压扁 + 后缘拖尾 + 高光滞后。 */
+var PILL = {
+  x: 0, v: 0, target: 0, sl: 0, sr: 0, gx: 0, sx: 1, sy: 1,
+  bsx: 1, bsy: 1, bar: null,
+  follow: false, dragging: false, pressing: false,
+  tabW: 0, items: null, raf: 0, onSettle: null
+};
+
+var COV_FROM = [138, 141, 147];   /* 未选中 #8A8D93 */
+var COV_TO = [251, 114, 153];     /* 主色 #FB7299 */
+
+function pillWake() {
+  if (!PILL.raf) PILL.raf = requestAnimationFrame(pillFrame);
+}
+
+/* 玻璃盖住多少，图标/文字就变多少色 */
+function paintCoverage() {
+  if (!PILL.items || !PILL.tabW) return;
+  var w = PILL.tabW, l = PILL.x, r = PILL.x + w;
+  for (var i = 0; i < PILL.items.length; i++) {
+    var a = i * w, b = a + w;
+    var ov = Math.min(r, b) - Math.max(l, a);
+    var c = ov > 0 ? Math.min(1, ov / w) : 0;
+    var el = PILL.items[i];
+    var cr = Math.round(COV_FROM[0] + (COV_TO[0] - COV_FROM[0]) * c);
+    var cg = Math.round(COV_FROM[1] + (COV_TO[1] - COV_FROM[1]) * c);
+    var cb = Math.round(COV_FROM[2] + (COV_TO[2] - COV_FROM[2]) * c);
+    el.style.color = 'rgb(' + cr + ',' + cg + ',' + cb + ')';
+    el.style.fontWeight = c > 0.5 ? '600' : '';
+    el.style.opacity = (0.82 + c * 0.18).toFixed(3);
+  }
+}
+
+function pillFrame() {
+  var lq = $('#liquid');
+  if (!lq) { PILL.raf = 0; return; }
+  var err = PILL.target - PILL.x;
+  if (PILL.follow) {
+    /* 黏滞跟随：每帧吃掉 34% 的距离，永远不过冲 */
+    var step = err * 0.34;
+    PILL.x += step;
+    PILL.v += (step - PILL.v) * 0.5;   /* 只用于估算形变速度 */
+  } else {
+    /* 软弹簧：k=0.16、保留 58% 速度 —— 接近临界阻尼，轻微过冲一点点 */
+    PILL.v += err * 0.16;
+    PILL.v *= 0.58;
+    PILL.x += PILL.v;
+  }
+  var tabW = Math.max(1, PILL.tabW);
+  var v = PILL.v, av = Math.abs(v);
+  /* 流动形变：总拉伸量封顶 22% 格宽，后缘占 68%（拖尾），前缘 32% */
+  var s = Math.min(av * 1.15, tabW * 0.22);
+  var trail = v > 0 ? 'l' : 'r';
+  var slT = trail === 'l' ? s * 0.68 : s * 0.32;
+  var srT = trail === 'l' ? s * 0.32 : s * 0.68;
+  PILL.sl += (slT - PILL.sl) * 0.30;
+  PILL.sr += (srT - PILL.sr) * 0.30;
+  /* 高光反向滞后：液体还没跟上玻璃 */
+  var gxT = Math.max(-14, Math.min(14, -v * 1.1));
+  PILL.gx += (gxT - PILL.gx) * 0.22;
+  /* 体积守恒：横向拉开多少，纵向就收多少（幅度足够，肉眼可见） */
+  var spd = Math.min(av / tabW, 1);
+  var sxT = 1 + Math.min(spd * 0.10, 0.08), syT = 1 - Math.min(spd * 0.06, 0.045);
+  if (PILL.dragging) { sxT = Math.max(sxT, 1.03); syT = Math.min(syT, 0.94); }
+  /* 注意：按压本身不再放大滑块——否则一次点击会出现"按一下、动一下"两次弹动 */
+  PILL.sx += (sxT - PILL.sx) * 0.25;
+  PILL.sy += (syT - PILL.sy) * 0.25;
+
+  /* 整条底栏跟着滑块呼吸：移动时明显胀大，停稳收回——单次起落，绝不弹第二下 */
+  var bsyT = 1 + Math.min(spd * 0.22, 0.055);
+  var bsxT = 1 + Math.min(spd * 0.09, 0.02);   /* 横向顶到 2%，再宽就被屏幕边缘切掉 */
+  if (PILL.dragging) { bsyT = Math.max(bsyT, 1.03); bsxT = Math.max(bsxT, 1.012); }
+  PILL.bsx += (bsxT - PILL.bsx) * 0.22;
+  PILL.bsy += (bsyT - PILL.bsy) * 0.22;
+  if (PILL.bar) {
+    if (PILL.bsx > 1.002 || PILL.bsy > 1.002) {
+      PILL.bar.style.transform = 'scale(' + PILL.bsx.toFixed(4) + ',' + PILL.bsy.toFixed(4) + ')';
+    } else if (PILL.bar.style.transform) {
+      PILL.bar.style.transform = '';
+    }
+  }
+
+  lq.style.setProperty('--tx', PILL.x.toFixed(2) + 'px');
+  lq.style.setProperty('--sl', PILL.sl.toFixed(1) + 'px');
+  lq.style.setProperty('--sr', PILL.sr.toFixed(1) + 'px');
+  lq.style.setProperty('--gx', PILL.gx.toFixed(1) + 'px');
+  lq.style.setProperty('--sx', PILL.sx.toFixed(4));
+  lq.style.setProperty('--sy', PILL.sy.toFixed(4));
+  paintCoverage();
+
+  var settled = !PILL.dragging && !PILL.pressing && !PILL.follow
+    && Math.abs(err) < 0.5 && Math.abs(PILL.v) < 0.04;
+  if (settled) {
+    PILL.x = PILL.target; PILL.v = 0;
+    PILL.sl = PILL.sr = PILL.gx = 0; PILL.sx = PILL.sy = 1;
+    PILL.bsx = PILL.bsy = 1;
+    lq.style.setProperty('--tx', PILL.x + 'px');
+    lq.style.setProperty('--sl', '0px');
+    lq.style.setProperty('--sr', '0px');
+    lq.style.setProperty('--gx', '0px');
+    lq.style.setProperty('--sx', '1');
+    lq.style.setProperty('--sy', '1');
+    if (PILL.bar && PILL.bar.style.transform) PILL.bar.style.transform = '';
+    paintCoverage();
+    if (PILL.onSettle) { var f = PILL.onSettle; PILL.onSettle = null; f(); }
+    PILL.raf = 0;
+    return;
+  }
+  PILL.raf = requestAnimationFrame(pillFrame);
+}
+
+/* 弹簧滑向 px；onSettle 收敛后回调 */
+function pillTo(px, onSettle) {
+  PILL.follow = false;
+  PILL.target = px;
+  if (onSettle) PILL.onSettle = onSettle;
+  pillWake();
+}
+
+/* 跟手/跟页面滑动：黏滞跟随，绝不自己冲过头 */
+function pillFollow(px) {
+  PILL.follow = true;
+  PILL.target = px;
+  pillWake();
+}
+
+/* 松手后带着手速继续滑（惯性），再由弹簧收尾 */
+function pillFling(px, vFrame, onSettle) {
+  PILL.follow = false;
+  PILL.target = px;
+  PILL.v = Math.max(-PILL.tabW * 0.5, Math.min(PILL.tabW * 0.5, vFrame));
+  if (onSettle) PILL.onSettle = onSettle;
+  pillWake();
+}
+
+/* 初始化/旋转屏幕时直接落位，不播动画 */
+function pillSnap(px) {
+  PILL.x = PILL.target = px;
+  PILL.v = 0; PILL.sl = PILL.sr = PILL.gx = 0;
+  PILL.sx = PILL.sy = 1; PILL.follow = false; PILL.onSettle = null;
+  var lq = $('#liquid');
+  if (lq) {
+    lq.style.setProperty('--tx', px + 'px');
+    lq.style.setProperty('--sl', '0px');
+    lq.style.setProperty('--sr', '0px');
+    lq.style.setProperty('--gx', '0px');
+    lq.style.setProperty('--sx', '1');
+    lq.style.setProperty('--sy', '1');
+  }
+  paintCoverage();
+}
+
+function pillCancelSettle() { PILL.onSettle = null; }
+
+function layoutLiquid(animate) {
+  var m = tabMetrics();
+  if (!m.bar || !m.lq) return;
+  PILL.tabW = m.tabW;
+  PILL.items = m.items;
+  PILL.bar = m.bar;
+  var act = m.bar.querySelector('div[data-t].on');
+  var idx = act ? Array.prototype.indexOf.call(m.items, act) : 0;
+  if (idx < 0) idx = 0;
+  m.lq.style.width = m.tabW + 'px';
+  var px = idx * m.tabW;
+  if (animate === false) pillSnap(px); else pillTo(px);
+}
+
+/* ---------- 长按拖动胶囊（弹簧跟手 + 吸附后切页） ---------- */
+(function initTabDrag() {
+  var bar, m, pressTimer, dragging = false, startX = 0, startPx = 0,
+      lastMoveT = 0, lastMoveX = 0, velocity = 0, suppressClick = false,
+      pressedIdx = 0;
+
+  function bind() {
+    bar = $('#tabbar');
+    if (!bar) { setTimeout(bind, 200); return; }
+
+    /* WebView 里 Pointer Events 不一定派发，这里统一用 touch，桌面调试再退化到 mouse */
+    function pt(e) {
+      if (e.touches && e.touches.length) return e.touches[0];
+      if (e.changedTouches && e.changedTouches.length) return e.changedTouches[0];
+      return e;
+    }
+
+    function onDown(e) {
+      var d = e.target.closest ? e.target.closest('div[data-t]') : null;
+      if (!d) return;
+      // 上一次吸附还在进行时再次按下：取消延迟切页，接管滑块
+      pillCancelSettle();
+      var p = pt(e);
+      m = tabMetrics();
+      PILL.tabW = m.tabW;
+      PILL.items = m.items;
+      PILL.bar = m.bar;
+      var idx = Array.prototype.indexOf.call(m.items, d);
+      // 索引兜底：拿不到就用几何位置算，绝不让它变成 -1（否则胶囊会飞到底栏最左）
+      if (idx < 0) idx = Math.round((d.offsetLeft - 6) / m.tabW);
+      idx = Math.max(0, Math.min(idx, m.n - 1));
+      pressedIdx = idx;
+      startX = p.clientX;
+      var selectedIdx = TAB_ORDER.indexOf(S.tab);
+      if (selectedIdx < 0) selectedIdx = idx;
+      startPx = selectedIdx * m.tabW;
+      lastMoveT = performance.now();
+      lastMoveX = p.clientX;
+      velocity = 0;
+      dragging = false;
+      PILL.dragging = false;
+      PILL.pressing = true;
+      bar.classList.add('pressing');
+      pillWake();
+      clearTimeout(pressTimer);
+      pressTimer = setTimeout(function () {
+        if (!PILL.pressing) return;   // 松手后残存的幽灵计时器，直接作废
+        dragging = true;
+        suppressClick = true;
+        PILL.dragging = true;
+        bar.classList.add('dragging');
+        // 长按成立后，滑到按住这一格的中心（不再瞬移），再从该位置跟手
+        startPx = pressedIdx * m.tabW;
+        pillFollow(startPx);
+        rippleBurst(startX, bar.getBoundingClientRect().top + 36);
+      }, 160);
+    }
+
+    function onMove(e) {
+      if (!dragging) {
+        // 手指移动超过阈值就取消长按，交还给点击
+        if (Math.abs(pt(e).clientX - startX) > 8) clearTimeout(pressTimer);
+        return;
+      }
+      if (e.cancelable) e.preventDefault();
+      var cx = pt(e).clientX;
+      // 手指按住的是胶囊内部某一点，拖动保持这个相对位置，而不是左边缘贴手指
+      var maxPx = (m.n - 1) * m.tabW;
+      pillFollow(Math.max(0, Math.min(startPx + (cx - startX), maxPx)));
+      var now = performance.now();
+      var dt = Math.max(1, now - lastMoveT);
+      /* 速度做指数平滑，避免单帧抖动把惯性算飞 */
+      var raw = (cx - lastMoveX) / dt;
+      velocity = velocity * 0.4 + raw * 0.6;
+      lastMoveT = now;
+      lastMoveX = cx;
+    }
+
+    function rippleBurst(clientX, clientY) {
+      var br = bar.getBoundingClientRect();
+      var sp = document.createElement('span');
+      sp.className = 'rip';
+      sp.style.left = (clientX - br.left) + 'px';
+      sp.style.top = (clientY - br.top) + 'px';
+      bar.appendChild(sp);
+      setTimeout(function () { if (sp.parentNode) sp.parentNode.removeChild(sp); }, 620);
+    }
+
+    function endDrag(e) {
+      clearTimeout(pressTimer);
+      PILL.pressing = false;
+      PILL.dragging = false;
+      bar.classList.remove('pressing');
+      pillWake();
+      if (!dragging) {
+        // 没进入拖拽 → 当成点击：页面立即切换，滑块弹簧跟过去
+        var d = e && e.target && e.target.closest ? e.target.closest('div[data-t]') : null;
+        var tp = e && e.changedTouches && e.changedTouches[0];
+        var isCancel = e && e.type === 'touchcancel';
+        var moved = tp ? Math.abs(tp.clientX - startX) > 12 : false;
+        if (d && !isCancel && !moved) {
+          rippleBurst(tp ? tp.clientX : startX, tp ? tp.clientY : bar.getBoundingClientRect().top + 36);
+          suppressClick = true;
+          go(d.dataset.t);
+          setTimeout(function () { suppressClick = false; }, 420);
+        }
+        return;
+      }
+      dragging = false;
+      bar.classList.remove('dragging');
+      suppressClick = true;
+
+      /* 惯性投射：按当前手速再滑 150ms 估算落点，甩得快就能跨格 */
+      var proj = PILL.x + velocity * 150;
+      var idx = Math.round(proj / m.tabW);
+      idx = Math.max(0, Math.min(idx, m.n - 1));
+      var rest = idx * m.tabW;
+      /* 松手瞬间保留手速（px/帧），让液体继续冲一段再被弹簧拉回目标 */
+      var vFrame = velocity * 16.7;
+
+      // 弹簧吸附；收敛之后才切页（带 1.2s 兜底，防止极端丢帧时页面永远不切）
+      var settleFn = function () {
+        go(TAB_ORDER[idx]);
+        setTimeout(function () { suppressClick = false; }, 80);
+      };
+      pillFling(rest, vFrame, settleFn);
+      setTimeout(function () {
+        if (PILL.onSettle === settleFn) { PILL.onSettle = null; settleFn(); }
+      }, 1200);
+    }
+
+    /* WebView 会在一次真实点按后补发合成的 mousedown/mouseup（兼容事件），
+       必须用时间窗挡掉——否则第二次 onDown 的按压状态永远没人复位，
+       底栏会一直胀着、下一次点按还会被误判成拖拽（"弹两下"的根源之一） */
+    var lastTouchT = 0, mouseActive = false;
+    bar.addEventListener('touchstart', function (e) { lastTouchT = performance.now(); onDown(e); }, { passive: true });
+    bar.addEventListener('touchmove', onMove, { passive: false });
+    bar.addEventListener('touchend', endDrag);
+    bar.addEventListener('touchcancel', endDrag);
+    // 桌面浏览器预览时用鼠标也能测（不进长按，避免影响点击）
+    bar.addEventListener('mousedown', function (e) {
+      if (performance.now() - lastTouchT < 800 || dragging) return;
+      mouseActive = true;
+      onDown(e);
+    });
+    window.addEventListener('mousemove', function (e) { if (mouseActive && dragging) onMove(e); });
+    window.addEventListener('mouseup', function (e) {
+      if (!mouseActive) return;
+      mouseActive = false;
+      endDrag(e);
+    });
+  }
+  bind();
+
+  window.__tabDragBusy = function () { return suppressClick; };
+})();
+
+/* ---------- 界面主体左右滑动换页 ----------
+   页面跟着手指走，胶囊同步按比例流动；
+   松手超过 28% 或甩动速度够快就完成切换，否则弹回。 */
+(function initSwipe() {
+  var x0 = 0, y0 = 0, t0 = 0, tracking = false, active = false, rubber = false,
+      dir = 0, p = 0, vx = 0, curEl = null, nextEl = null, nextIdx = 0, W = 0,
+      lastX = 0, lastT = 0;
+
+  function pagesOpen() {
+    return !$('#overlay').classList.contains('on')
+      && !$('#qrOverlay').classList.contains('on')
+      && !$('#aboutPage').classList.contains('on');
+  }
+  function curIdx() { return TAB_ORDER.indexOf(S.tab); }
+
+  function onStart(e) {
+    if (!pagesOpen() || (window.__tabDragBusy && window.__tabDragBusy())) return;
+    if (!e.target.closest('.page.on')) return;
+    // 横滑容器、输入控件、按钮区不拦截
+    if (e.target.closest('.chips, input, textarea, select, button, .switch, .stepper, .seg, .actionbar, a, .tabbar')) return;
+    var t = e.touches[0];
+    x0 = t.clientX; y0 = t.clientY; t0 = performance.now();
+    lastX = x0; lastT = t0; vx = 0;
+    tracking = true; active = false; rubber = false; p = 0;
+    curEl = $('#page-' + S.tab);
+    W = window.innerWidth;
+    var mm = tabMetrics();
+    PILL.tabW = mm.tabW;
+    PILL.items = mm.items;
+    PILL.bar = mm.bar;
+  }
+
+  function position(dx) {
+    p = dx / W;
+    if (active) {
+      curEl.style.transform = 'translate3d(' + (p * 100) + '%,0,0)';
+      nextEl.style.transform = 'translate3d(' + ((dir + p) * 100) + '%,0,0)';
+      /* 用带符号的进度，来回滑动时胶囊不会往反方向跑 */
+      var prog = Math.max(0, Math.min(1, -p * dir));
+      pillFollow((curIdx() + prog * dir) * PILL.tabW);
+    } else if (rubber) {
+      // 边界橡皮筋：位移衰减到 15%，松手弹回
+      curEl.style.transform = 'translate3d(' + (p * 0.15 * 100) + '%,0,0)';
+    }
+  }
+
+  function onMove(e) {
+    if (!tracking) return;
+    var t = e.touches[0];
+    var dx = t.clientX - x0, dy = t.clientY - y0;
+    if (!active && !rubber) {
+      if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.6) {
+        dir = dx < 0 ? 1 : -1;
+        nextIdx = curIdx() + dir;
+        nextEl = (nextIdx >= 0 && nextIdx < TAB_ORDER.length) ? $('#page-' + TAB_ORDER[nextIdx]) : null;
+        if (nextEl) {
+          active = true;
+          nextEl.classList.add('on', 'sw-next');
+          position(dx);
+        } else {
+          rubber = true;
+        }
+      } else if (Math.abs(dy) > 16) {
+        tracking = false; // 竖向滚动，交还给页面
+      }
+      return;
+    }
+    position(dx);
+    var now = performance.now();
+    var dt = Math.max(1, now - lastT);
+    vx = (t.clientX - lastX) / dt;
+    lastX = t.clientX; lastT = now;
+    if (e.cancelable) e.preventDefault();
+  }
+
+  function onEnd() {
+    if (!tracking) return;
+    tracking = false;
+    if (active) {
+      var commit = Math.abs(p) > 0.28 || Math.abs(vx) > 0.4;
+      curEl.classList.add('sw-anim');
+      nextEl.classList.add('sw-anim');
+      if (commit) {
+        curEl.style.transform = 'translate3d(' + (-dir * 100) + '%,0,0)';
+        nextEl.style.transform = 'translate3d(0,0,0)';
+      } else {
+        curEl.style.transform = 'translate3d(0,0,0)';
+        nextEl.style.transform = 'translate3d(' + (dir * 100) + '%,0,0)';
+      }
+      var a = curEl, b = nextEl, doGo = commit, ni = nextIdx;
+      setTimeout(function () {
+        a.classList.remove('sw-anim');
+        b.classList.remove('sw-anim');
+        if (doGo) {
+          go(TAB_ORDER[ni], { skipAnim: true });
+        } else {
+          a.style.removeProperty('transform');
+          b.classList.remove('on', 'sw-next');
+          b.style.removeProperty('transform');
+          layoutLiquid(true); // 胶囊弹回原位
+        }
+      }, 300);
+      active = false;
+    } else if (rubber) {
+      rubber = false;
+      curEl.classList.add('sw-anim');
+      curEl.style.transform = 'translate3d(0,0,0)';
+      setTimeout(function () {
+        curEl.classList.remove('sw-anim');
+        curEl.style.removeProperty('transform');
+      }, 300);
+    }
+  }
+
+  document.addEventListener('touchstart', onStart, { passive: true });
+  document.addEventListener('touchmove', onMove, { passive: false });
+  document.addEventListener('touchend', onEnd);
+  document.addEventListener('touchcancel', onEnd);
+})();
+
+var TAB_ORDER = ['parse', 'tasks', 'setting'];
+
+function go(tab, opts) {
+  var from = S.tab;
+  if (from === tab) { layoutLiquid(true); return; }
+  var toEl = $('#page-' + tab), fromEl = $('#page-' + from);
+  var dir = TAB_ORDER.indexOf(tab) > TAB_ORDER.indexOf(from) ? 1 : -1;
+
+  S.tab = tab;
+  $$('#tabbar div[data-t]').forEach(function (d) { d.classList.toggle('on', d.dataset.t === tab); });
+  layoutLiquid(true);
+
+  if (opts && opts.skipAnim) {
+    // 左右滑动手势已经把页面摆到位了，这里只收状态，不再播位移动画
+    $$('.page').forEach(function (pg) {
+      pg.classList.remove('anim-in', 'anim-out', 'sw-next', 'sw-anim');
+      pg.style.removeProperty('transform');
+      pg.style.removeProperty('--dir');
+      if (pg !== toEl) pg.classList.remove('on');
+    });
+    toEl.classList.add('on');
+    if (tab !== 'parse') $('#actionbar').classList.remove('on');
+    if (tab === 'parse' && S.parsed) $('#actionbar').classList.add('on');
+    if (tab === 'tasks') renderTasks();
+    return;
+  }
+
+  // 动画期间撤掉玻璃模糊，静止后恢复，避免每帧重算 backdrop
+  document.body.classList.add('anim');
+  clearTimeout(S._bodyAnimT);
+  S._bodyAnimT = setTimeout(function () { document.body.classList.remove('anim'); }, 340);
+
+  // 新页面：从切换方向滑进来（先清掉可能还在跑的退场动画）
+  clearTimeout(toEl._outT);
+  toEl.classList.remove('anim-out');
+  toEl.style.setProperty('--dir', dir);
+  toEl.classList.add('on', 'anim-in');
+  clearTimeout(toEl._animT);
+  toEl._animT = setTimeout(function () {
+    toEl.classList.remove('anim-in');
+    toEl.style.removeProperty('--dir');
+  }, 360);
+
+  // 旧页面：往反方向退出去，动画完再摘掉 .on
+  if (fromEl && fromEl !== toEl) {
+    fromEl.style.setProperty('--dir', -dir);
+    fromEl.classList.add('anim-out');
+    clearTimeout(fromEl._outT);
+    fromEl._outT = setTimeout(function () {
+      fromEl.classList.remove('on', 'anim-out');
+      fromEl.style.removeProperty('--dir');
+    }, 240);
+  }
+
+  if (tab !== 'parse') $('#actionbar').classList.remove('on');
+  if (tab === 'parse' && S.parsed) $('#actionbar').classList.add('on');
+  if (tab === 'tasks') renderTasks();
+}
+$('#tabbar').addEventListener('click', function (e) {
+  if (window.__tabDragBusy && window.__tabDragBusy()) return;
+  var d = e.target.closest('div[data-t]');
+  if (d) go(d.dataset.t);
+});
+
+window.__back = function () {
+  if ($('#aboutPage').classList.contains('on')) { closeAbout(); return; }
+  if ($('#overlay').classList.contains('on')) { closeOverlay($('#overlay')); return; }
+  if ($('#qrOverlay').classList.contains('on')) { closeOverlay($('#qrOverlay')); qrStop(); return; }
+  if (S.tab !== 'parse') { go('parse'); return; }
+  Native.finish();
+};
+window.__shared = function (text) {
+  if (!text) return;
+  var m = String(text).match(/https?:\/\/[^\s，。]+/);
+  $('#url').value = m ? m[0] : String(text).trim();
+  doParse();
+};
+
+/* ============================================================
+   解析
+============================================================ */
+$('#btnParse').addEventListener('click', doParse);
+$('#url').addEventListener('keydown', function (e) {
+  if (e.key === 'Enter') { e.preventDefault(); doParse(); }
+});
+
+async function doParse() {
+  var url = $('#url').value.trim();
+  if (!url) { toast('先粘个链接'); return; }
+  var btn = $('#btnParse');
+  btn.disabled = true; btn.textContent = '解析…';
+  $('#result').innerHTML = '<div class="card"><div class="hint" style="margin:0">正在解析…</div></div>';
+  var r = await call('parse', url);
+  btn.disabled = false; btn.textContent = '解析';
+  if (!r || !r.ok) {
+    $('#result').innerHTML = '<div class="card"><div class="hint" style="margin:0;color:#F5445B">'
+      + esc((r && r.msg) || '解析失败') + '</div></div>';
+    return;
+  }
+  S.parsed = r;
+  S.sel = {};
+  S.audioOnly = false;
+  S.qnList = null;
+  S.sizes = {};
+  S.resultAnim = true;
+  // 只有一条时默认选上，省一次点击
+  if (r.count === 1 && r.groups.length && r.groups[0].items.length === 1) {
+    var only = r.groups[0].items[0];
+    S.sel[itemKey(only)] = only;
+  }
+  renderResult();
+  probeQualities();
+}
+
+/* 问接口要这个视频真实可选的清晰度（HDR / 4K / 8K 只能这样拿） */
+async function probeQualities() {
+  var r = S.parsed;
+  if (!r || !r.groups.length || !r.groups[0].items.length) return;
+  var it = r.groups[0].items[0];
+  var res = await call('qualities', r.kind, it.bvid || '',
+    String(it.cid || 0), String(it.ep || 0));
+  if (!S.parsed || S.parsed !== r) return;      // 期间又解析了别的
+  if (res && res.ok && res.items && res.items.length) {
+    S.qnList = res.items;
+    var has = res.items.some(function (x) { return x.qn === S.cfg.qn; });
+    if (!has) S.cfg.qn = 0;                      // 默认档不在列表里就退到自动
+    renderResult();
+  }
+  probeSizes();                                  // 清晰度定下来后，再逐档估算体积
+}
+
+/* ---------- 下载前体积预览 ----------
+   playurl 一次只能拿一档，所以每个清晰度各问一次；并发 3，谁先回来先填谁。
+   估算结果按「条目key|qn」缓存，同一视频反复解析不重复请求。 */
+var SZ_QUEUE = [], SZ_RUN = 0;
+
+function probeSizes() {
+  var r = S.parsed;
+  if (!r || !r.groups || !r.groups.length || !r.groups[0].items.length) return;
+  var it = r.groups[0].items[0];
+  var key = itemKey(it);
+  var list = (S.qnList && S.qnList.length)
+    ? S.qnList : QN_ORDER.map(function (q) { return { qn: q, name: qnName(q) }; });
+  var tasks = [0].concat(list.map(function (x) { return x.qn; }));   // 0 = 自动
+  tasks.forEach(function (qn) {
+    var ck = key + '|' + qn;
+    var cached = S.sizeCache[ck];
+    if (cached) { S.sizes[qn] = cached; return; }
+    S.sizes[qn] = { loading: true };
+    SZ_QUEUE.push({ qn: qn, ck: ck, r: r, it: it });
+  });
+  updateChips();
+  pumpSizes();
+}
+
+function pumpSizes() {
+  while (SZ_RUN < 3 && SZ_QUEUE.length) {
+    var job = SZ_QUEUE.shift();
+    SZ_RUN++;
+    (function (job) {
+      call('qualitySize', job.r.kind, job.it.bvid || '', String(job.it.cid || 0),
+        String(job.it.ep || 0), String(job.qn)).then(function (res) {
+          SZ_RUN--;
+          var rec = normSize(res, job.qn);
+          S.sizeCache[job.ck] = rec;
+          if (S.parsed === job.r) { S.sizes[job.qn] = rec; updateChips(); }
+          pumpSizes();
+        });
+    })(job);
+  }
+}
+
+function normSize(res, reqQn) {
+  if (!res) return { ok: false };
+  if (!res.ok) {
+    var m = res.msg || '';
+    if (/10403|大会员|会员/.test(m)) return { ok: false, need: 'member' };
+    if (/登录/.test(m)) return { ok: false, need: 'login' };
+    return { ok: false };
+  }
+  // 接口悄悄把档位降到了更低一档 → 这个清晰度当前账号拿不到
+  if (reqQn > 0 && res.qn && res.qn < reqQn) {
+    return { ok: false, need: S.cfg.isLogin ? 'member' : 'login' };
+  }
+  return {
+    ok: true, qn: res.qn, bytes: res.bytes || 0, abytes: res.abytes || 0,
+    vbps: res.vbps || 0, abps: res.abps || 0, dur: res.dur || 0, source: res.source
+  };
+}
+
+function fmtSz(b) {
+  if (!b || b <= 0) return '';
+  var gb = b / 1073741824;
+  if (gb >= 1) return gb.toFixed(gb >= 10 ? 0 : 1) + ' GB';
+  var mb = b / 1048576;
+  if (mb >= 100) return Math.round(mb) + ' MB';
+  if (mb >= 1) return mb.toFixed(1) + ' MB';
+  return Math.max(1, Math.round(b / 1024)) + ' KB';
+}
+
+function sizeLabel(qn) {
+  var rec = S.sizes[qn];
+  if (!rec) return '';
+  if (rec.loading) return '…';
+  if (!rec.ok) {
+    if (rec.need === 'member') return '需大会员';
+    if (rec.need === 'login') return '需登录';
+    return '—';
+  }
+  var b = S.audioOnly ? rec.abytes : rec.bytes;
+  return b > 0 ? '约 ' + fmtSz(b) : '';
+}
+
+/* 实际会下到的那一档：选中的档拿不到就退回「自动」的估算 */
+function effRec() {
+  var rec = S.sizes[S.cfg.qn];
+  if (rec && rec.ok) return rec;
+  if (S.cfg.qn !== 0) {
+    var a = S.sizes[0];
+    if (a && a.ok) return a;
+  }
+  return null;
+}
+
+/* 单集体积：主视频用接口估算值；其它分P按各自时长等比例缩放 */
+function itemBytes(it) {
+  var rec = effRec();
+  if (!rec) return 0;
+  var base = S.audioOnly ? rec.abytes : rec.bytes;
+  if (it && it.dur && rec.dur && it.dur !== rec.dur) {
+    var bps = S.audioOnly ? rec.abps : (rec.vbps + rec.abps);
+    if (bps > 0) return Math.round(it.dur * bps / 8);
+    return Math.round(base * it.dur / rec.dur);
+  }
+  return base;
+}
+
+function updateChips() {
+  $$('#qnChips .chip').forEach(function (c) {
+    var qn = parseInt(c.dataset.qn, 10);
+    var el = c.querySelector('.sz');
+    if (!el) return;
+    var rec = S.sizes[qn];
+    el.textContent = sizeLabel(qn);
+    el.classList.toggle('bad', !!(rec && !rec.loading && !rec.ok));
+  });
+  updateItemSizes();
+  updateSelCount();
+}
+
+function updateItemSizes() {
+  if (!S.parsed) return;
+  $$('#result .item').forEach(function (row) {
+    var el = row.querySelector('.isz');
+    if (!el) return;
+    var gi = parseInt(row.dataset.g, 10), ii = parseInt(row.dataset.i, 10);
+    var g = S.parsed.groups[gi];
+    var it = g && g.items[ii];
+    if (!it) return;
+    var b = itemBytes(it);
+    el.textContent = b > 0 ? '约 ' + fmtSz(b) : '';
+  });
+}
+
+function itemKey(it) { return (it.bvid || '') + '|' + it.cid + '|' + (it.ep || 0); }
+
+function renderResult() {
+  var r = S.parsed;
+  if (!r) { $('#result').innerHTML = ''; $('#actionbar').classList.remove('on'); return; }
+  var html = '';
+  html += '<div class="card"><div class="info">';
+  html += '<div class="cover">' + (r.cover ? '<img src="' + r.cover + '">' : '') + '</div>';
+  html += '<div class="meta"><div class="t">' + esc(r.title) + '</div>';
+  html += '<div class="s">' + esc(r.owner || '') + ' · 共 ' + r.count + ' 项</div></div></div>';
+
+  // 清晰度
+  html += '<div style="margin-top:14px"><div class="s" style="font-size:12px;color:#9499A0;margin-bottom:8px">清晰度</div>';
+  html += '<div class="chips" id="qnChips">';
+  var list = [{ qn: 0, name: '自动' }].concat(S.qnList || QN_ORDER.map(function (q) {
+    return { qn: q, name: qnName(q) };
+  }));
+  list.forEach(function (item) {
+    html += '<div class="chip' + (item.qn === S.cfg.qn ? ' on' : '') + '" data-qn="' + item.qn + '">'
+      + '<span class="cn">' + esc(item.name) + '</span><span class="sz"></span></div>';
+  });
+  html += '</div></div>';
+
+  // 仅音频
+  html += '<div class="frow" style="margin-top:8px;padding:10px 0">'
+    + '<div class="lab" style="font-size:13px">仅下载音频（m4a）</div>'
+    + '<div class="switch" id="swAudio"><i></i></div></div>';
+  html += '</div>';
+
+  // 分组
+  r.groups.forEach(function (g, gi) {
+    html += '<div class="card"><div class="group">';
+    html += '<div class="group-head"><div class="name">' + esc(g.name) + '</div>';
+    html += '<button class="btn ghost sm" data-all="' + gi + '">全选</button></div>';
+    g.items.forEach(function (it, ii) {
+      var k = itemKey(it);
+      var on = !!S.sel[k];
+      html += '<div class="item" data-g="' + gi + '" data-i="' + ii + '">'
+        + '<div class="cb' + (on ? ' on' : '') + '"></div>'
+        + '<div class="txt"><div class="l1">' + esc(it.title) + '</div>'
+        + '<div class="l2">' + (it.dur ? dur(it.dur) : '')
+        + '<span class="isz"></span>'
+        + (it.badge ? '<span class="tag vip">' + esc(it.badge) + '</span>' : '')
+        + '</div></div></div>';
+    });
+    html += '</div></div>';
+  });
+
+  $('#result').innerHTML = html;
+  $('#actionbar').classList.add('on');
+
+  // 只有"新解析"才做入场，切换勾选时不重放
+  if (S.resultAnim) {
+    S.resultAnim = false;
+    var cards = $$('#result > .card');
+    cards.forEach(function (c, i) { c.style.animationDelay = Math.min(i, 6) * 45 + 'ms'; });
+    $('#result').classList.add('anim');
+    clearTimeout(S._animT);
+    S._animT = setTimeout(function () {
+      $('#result').classList.remove('anim');
+      cards.forEach(function (c) { c.style.animationDelay = ''; });
+    }, 950);
+  }
+
+  $('#qnChips').addEventListener('click', function (e) {
+    var c = e.target.closest('.chip');
+    if (!c) return;
+    S.cfg.qn = parseInt(c.dataset.qn, 10);
+    syncCfg();
+    $$('#qnChips .chip').forEach(function (x) { x.classList.toggle('on', x === c); });
+    updateChips();                       // 列表里每集的预计体积跟着换档
+  });
+  $('#swAudio').addEventListener('click', function () {
+    S.audioOnly = !S.audioOnly;
+    this.classList.toggle('on', S.audioOnly);
+    updateChips();                       // 只下音频时，体积按音轨估
+  });
+  updateChips();
+}
+
+function onResultClick(e) {
+  var all = e.target.closest('[data-all]');
+  if (all) {
+    var gi = parseInt(all.dataset.all, 10);
+    var items = S.parsed.groups[gi].items;
+    var keys = items.map(itemKey);
+    var allOn = keys.every(function (k) { return S.sel[k]; });
+    keys.forEach(function (k, i) {
+      if (allOn) delete S.sel[k]; else S.sel[k] = items[i];
+    });
+    renderResult();
+    return;
+  }
+  var row = e.target.closest('.item');
+  if (!row) return;
+  var gi = parseInt(row.dataset.g, 10), ii = parseInt(row.dataset.i, 10);
+  var it = S.parsed.groups[gi].items[ii];
+  var k = itemKey(it);
+  if (S.sel[k]) delete S.sel[k]; else S.sel[k] = it;
+  row.querySelector('.cb').classList.toggle('on', !!S.sel[k]);
+  updateSelCount();
+}
+
+$('#result').addEventListener('click', onResultClick);
+
+function updateSelCount() {
+  var keys = Object.keys(S.sel);
+  var n = keys.length;
+  var total = 0;
+  keys.forEach(function (k) { total += itemBytes(S.sel[k]); });
+  var txt = '已选 ' + n + ' 项';
+  if (n > 0 && total > 0) txt += ' · 约 ' + fmtSz(total);
+  $('#selCount').textContent = txt;
+  $('#btnStart').disabled = n === 0;
+}
+
+function qnName(q) {
+  var m = { 0: '自动', 127: '8K', 126: '杜比', 125: 'HDR', 120: '4K', 116: '1080P60', 112: '1080P+', 80: '1080P', 74: '720P60', 64: '720P', 32: '480P', 16: '360P' };
+  return m[q] || ('Q' + q);
+}
+
+$('#btnStart').addEventListener('click', async function () {
+  var keys = Object.keys(S.sel);
+  if (!keys.length) return;
+  var items = keys.map(function (k) {
+    var it = S.sel[k];
+    return {
+      kind: S.parsed.kind,
+      bvid: it.bvid || '',
+      cid: it.cid || 0,
+      ep: it.ep || 0,
+      aid: it.aid || 0,
+      qn: S.cfg.qn,
+      audioOnly: S.audioOnly,
+      title: buildName(it),
+      sub: S.parsed.title
+    };
+  });
+  var r = await call('start', JSON.stringify(items));
+  if (!r || !r.ok) { toast('添加失败'); return; }
+  toast('已加入 ' + items.length + ' 个任务');
+  S.sel = {};
+  renderResult();
+  go('tasks');
+  setTimeout(pollTasks, 300);
+});
+
+function buildName(it) {
+  var title = S.parsed.title;
+  var part = it.title || '';
+  if (!part || part === title) return title;
+  // 多P 的 title 已带 P1 前缀，直接用「视频名 P1 xxx」更清楚
+  if (/^P\d/.test(part)) return title + ' ' + part;
+  if (it.ep && it.ep > 0) return title + ' ' + part;
+  return title + ' - ' + part;
+}
+
+/* ============================================================
+   任务
+============================================================ */
+function pollTasks() {
+  var arr = sync('tasks');
+  if (!arr) return;
+  S.tasks = arr;
+  renderTasks();
+  var running = arr.filter(function (t) {
+    return t.status === 'download' || t.status === 'merge' || t.status === 'parse' || t.status === 'wait';
+  }).length;
+  var dot = $('#dot');
+  if (running > 0) { dot.textContent = running; dot.classList.add('on'); }
+  else dot.classList.remove('on');
+}
+
+$('#segFilter').addEventListener('click', function (e) {
+  var d = e.target.closest('div[data-f]');
+  if (!d) return;
+  S.filter = d.dataset.f;
+  $$('#segFilter div').forEach(function (x) { x.classList.toggle('on', x === d); });
+  renderTasks();
+});
+
+var _tasksSig = '';
+
+function renderTasks() {
+  // 每秒轮询都会走到这里，内容没变化就绝不重建 DOM
+  var sig = S.tasks.map(function (t) {
+    return t.id + t.status + Math.round(t.progress || 0);
+  }).join('|') + '#' + S.filter;
+  if (sig === _tasksSig) return;
+  _tasksSig = sig;
+
+  var list = S.tasks;
+  if (S.filter === 'running') list = list.filter(function (t) {
+    return t.status === 'download' || t.status === 'merge' || t.status === 'parse' || t.status === 'wait' || t.status === 'error';
+  });
+  if (S.filter === 'done') list = list.filter(function (t) { return t.status === 'done'; });
+
+  if (!list.length) {
+    $('#taskList').innerHTML = '<div class="empty"><span class="ico">⇩</span>还没有任务<br>去「解析」粘贴一个链接</div>';
+    return;
+  }
+  S.seenTasks = S.seenTasks || {};
+  var html = '';
+  if (S.tasks.length) {
+    html += '<div style="display:flex;justify-content:flex-end;margin:-4px 2px 8px">'
+      + '<button class="btn ghost sm" id="btnClear" style="font-size:12px">清空记录</button></div>';
+  }
+  list.forEach(function (t) {
+    var pct = Math.max(0, Math.min(100, t.progress || 0));
+    var cls = t.status === 'done' ? 'done' : (t.status === 'error' || t.status === 'cancel') ? 'error' : '';
+    var isNew = !S.seenTasks[t.id];
+    S.seenTasks[t.id] = 1;
+    html += '<div class="card task' + (isNew ? ' anim' : '') + '">';
+    html += '<div class="row1"><div class="name">' + esc(t.name) + '</div>'
+      + '<div class="st ' + esc(t.status) + '">' + esc(t.statusText) + '</div></div>';
+    html += '<div class="bar ' + cls + '"><i style="width:' + (t.status === 'done' ? 100 : pct) + '%"></i></div>';
+    html += '<div class="row2"><span>';
+    if (t.status === 'download') {
+      html += size(t.done) + ' / ' + size(t.total) + ' · ' + size(t.speed) + '/s';
+    } else if (t.status === 'merge') {
+      html += '正在合并音视频…';
+    } else if (t.status === 'done') {
+      html += (t.quality ? esc(t.quality) + ' · ' : '') + size(t.total > 0 ? t.total : t.done)
+        + (t.note ? ' · ' + esc(t.note) : '');
+    } else if (t.status === 'error') {
+      html += esc(t.error || '失败');
+    } else if (t.status === 'cancel') {
+      html += '已取消';
+    } else {
+      html += '等待中…';
+    }
+    html += '</span><span>' + (t.path ? esc(t.path.split('/').pop()) : '') + '</span></div>';
+
+    // 操作
+    html += '<div class="acts">';
+    if (t.status === 'download' || t.status === 'merge' || t.status === 'wait' || t.status === 'parse') {
+      html += '<button class="btn sm danger" data-act="cancel" data-id="' + t.id + '">取消</button>';
+    } else if (t.status === 'error' || t.status === 'cancel') {
+      html += '<button class="btn sm danger" data-act="remove" data-id="' + t.id + '">删除</button>';
+      html += '<button class="btn sm" data-act="retry" data-id="' + t.id + '">重试</button>';
+    } else if (t.status === 'done') {
+      html += '<button class="btn sm" data-act="remove" data-id="' + t.id + '">移出列表</button>';
+      html += '<button class="btn sm" data-act="share" data-id="' + t.id + '">分享</button>';
+      html += '<button class="btn sm primary" data-act="open" data-id="' + t.id + '">播放</button>';
+    }
+    html += '</div></div>';
+  });
+  $('#taskList').innerHTML = html;
+}
+
+$('#taskList').addEventListener('click', function (e) {
+  var b = e.target.closest('button[data-act]');
+  if (!b) {
+    if (e.target.closest('#btnClear')) {
+      Native.clearDone();
+      S.tasks = S.tasks.filter(function (t) {
+        return t.status === 'download' || t.status === 'merge' || t.status === 'wait' || t.status === 'parse';
+      });
+      renderTasks();
+    }
+    return;
+  }
+  var id = b.dataset.id, act = b.dataset.act;
+  var t = S.tasks.filter(function (x) { return x.id === id; })[0];
+  if (act === 'cancel') { Native.cancel(id); toast('已取消'); }
+  if (act === 'retry') { Native.retry(id); toast('重新开始'); }
+  if (act === 'remove') { Native.remove(id); S.tasks = S.tasks.filter(function (x) { return x.id !== id; }); renderTasks(); }
+  if (act === 'open' && t) Native.open(t.uri || '');
+  if (act === 'share' && t) Native.share(t.uri || '', t.name);
+  if (act !== 'open' && act !== 'share') setTimeout(pollTasks, 200);
+});
+
+/* ============================================================
+   设置
+============================================================ */
+var LIMIT = { threads: [1, 16], maxTask: [1, 4] };
+
+/* 更新日志：新版本往下加一条，v 必须和 build.gradle 的 versionName 一致（首页/日志里的"当前"靠它对齐） */
+var CHANGELOG = [
+  {
+    v: '1.0.0', d: '2026-12-16', items: [
+      '首个正式版本：B 站视频解析、下载、合并与管理的完整流程',
+      '解析：支持 BV / av / ep / ss / b23.tv 短链，直接粘贴带中文的分享文案也能自动提取链接',
+      '范围：普通视频、分P、UP 主合集、番剧、影视（含预告花絮等分节）',
+      '清晰度：按接口返回的真实档位展示（8K / HDR / 4K / 1080P60 / 1080P+ 等），「自动」档取账号可用的最高清晰度',
+      '体积预览：每个清晰度下方显示预计文件大小，列表每集按各自时长估算，底部操作条显示已选总大小；「仅音频」按音轨重估；账号无权下载的档位标注「需登录 / 需大会员」',
+      '下载：8 线程分段并发与多任务并行，实时显示进度、速度与剩余时间',
+      '合并：使用系统 MediaExtractor + MediaMuxer 无损合并音视频为 mp4，不依赖 ffmpeg；合并失败自动降级为分轨保存',
+      '登录：二维码扫码登录（只显示二维码）与跳转官方登录页两种方式，自动回填并校验 Cookie；支持手动填写 Cookie（星号遮挡，防录屏泄露）',
+      '账号：主页与设置页显示头像与昵称，可刷新账号信息、退出登录',
+      '下载管理：全部 / 进行中 / 已完成分类，支持取消、重试、删除、清空已完成；已完成任务持久化，重启后不丢失',
+      '其它：弹幕可选随视频保存（xml）、仅下载音频（m4a）、从 B 站 App 分享链接直接打开、下载期间息屏不中断',
+      '界面：iOS 26 液态玻璃风格悬浮底栏；长按拖动滑块带惯性吸附、按覆盖比例变色、流动拖尾与高光滞后；页面主体支持左右滑动换页；全套非线性过渡动画',
+      '外观：自绘应用图标、粉蓝紫背景色晕与玻璃材质、miuix 留白版式',
+      '工程：正式版为纯 Android SDK + WebView，无 Gradle 第三方依赖；另附 Compose 界面预览分支'
+    ]
+  }
+];
+
+/* 正式版显示 vX.Y.Z；内部开发版（dev.N）显示「开发版 #N」 */
+function fmtVer(v) {
+  var m = /^dev\.(\d+)$/.exec(v || '');
+  return m ? ('开发版 #' + m[1]) : ('v' + v);
+}
+
+function renderLog() {
+  var cur = S.cfg.version || '';
+  var code = S.cfg.versionCode || '';
+  $('#aboutVer').textContent = cur ? (fmtVer(cur) + (code ? ' (' + code + ')' : '')) : '';
+  $('#aboutSub').textContent = (cur ? (fmtVer(cur) + ' · ') : '') + '更新日志 · 版权声明';
+  var html = '';
+  CHANGELOG.forEach(function (e, i) {
+    var isCur = (e.v === cur);
+    html += '<div class="logitem' + (i > 0 && !isCur ? ' old' : '') + '">'
+      + '<div class="lv">v' + esc(e.v)
+      + (isCur ? '<em>当前</em>' : '')
+      + '<span class="ld">' + esc(e.d) + '</span></div><ul>'
+      + e.items.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('')
+      + '</ul></div>';
+  });
+  $('#changelog').innerHTML = html;
+}
+
+function syncCfg() {
+  var c = S.cfg;
+  Native.saveConfig(JSON.stringify({
+    threads: c.threads, maxTask: c.maxTask, qn: c.qn,
+    danmaku: !!c.danmaku, autoSave: !!c.autoSave, cookie: c.cookie || ''
+  }));
+}
+
+function renderSetting() {
+  var c = S.cfg;
+  $('#btnQn').textContent = fullQnName(c.qn) + ' ›';
+  $$('.stepper').forEach(function (st) {
+    var k = st.dataset.k;
+    st.querySelector('span').textContent = c[k];
+  });
+  $$('.switch[data-k]').forEach(function (sw) {
+    sw.classList.toggle('on', !!c[sw.dataset.k]);
+  });
+  $('#cookie').value = c.cookie || '';
+  renderLogin();
+  renderLog();
+}
+
+var AVATAR_EMPTY = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'>"
+  + "<rect width='48' height='48' rx='24' fill='%23EDEDF0'/>"
+  + "<circle cx='24' cy='19' r='7' fill='%23B7BAC1'/>"
+  + "<path d='M10 42c2.6-8 7.6-11 14-11s11.4 3 14 11z' fill='%23B7BAC1'/></svg>";
+
+function setAvatar(el, face) {
+  if (!el) return;
+  el.src = face ? face : AVATAR_EMPTY;
+}
+
+function renderLogin() {
+  var c = S.cfg;
+  var on = !!c.isLogin;
+  $('#loginState').textContent = on ? '已登录' : '未登录';
+  $('#notLogin').style.display = on ? 'none' : 'block';
+  $('#loggedIn').style.display = on ? 'block' : 'none';
+  $('#uname').textContent = c.uname || 'B 站用户';
+  setAvatar($('#avatar'), on ? c.face : '');
+  // 解析页顶部的登录卡
+  $('#unameTop').textContent = on ? (c.uname || 'B 站用户') : '未登录';
+  $('#ckState').textContent = on
+    ? '已登录 · 可下载高清晰度'
+    : '点此登录，解锁 1080P / 4K';
+  setAvatar($('#avatarTop'), on ? c.face : '');
+}
+
+$('#btnLogin').addEventListener('click', function () {
+  if (Native.login) Native.login();
+});
+
+/* ---------------- 弹层开合（进场 / 退场都要有动画） ---------------- */
+var CLOSE_MS = 240;
+
+function openOverlay(el) {
+  if (!el) return;
+  el.classList.remove('closing');
+  el.classList.add('on');
+}
+
+function closeOverlay(el, after) {
+  if (!el) return;
+  if (!el.classList.contains('on')) { if (after) after(); return; }
+  el.classList.remove('on');
+  el.classList.add('closing');
+  setTimeout(function () {
+    el.classList.remove('closing');
+    if (after) after();
+  }, CLOSE_MS);
+}
+
+/* ---------------- 关于 ---------------- */
+$('#aboutCard').addEventListener('click', function () { openAbout(); });
+
+function openAbout() {
+  renderLog();
+  var el = $('#aboutPage');
+  el.classList.remove('closing');
+  el.classList.add('on');
+}
+
+function closeAbout() {
+  var el = $('#aboutPage');
+  if (!el.classList.contains('on')) return;
+  el.classList.remove('on');
+  el.classList.add('closing');
+  setTimeout(function () { el.classList.remove('closing'); }, CLOSE_MS);
+}
+
+function openRepo() {
+  if (Native.openUrl) Native.openUrl('https://github.com/evil-flower/bili-saver');
+}
+
+/* ---------------- 扫码登录 ---------------- */
+var qrKey = '', qrTimer = null;
+
+function qrStop() {
+  if (qrTimer) { clearInterval(qrTimer); qrTimer = null; }
+}
+
+function openQR() {
+  openOverlay($('#qrOverlay'));
+  newQR();
+}
+
+async function newQR() {
+  qrStop();
+  $('#qrbox').innerHTML = '';
+  var st = $('#qrStatus');
+  st.className = 'qrstatus';
+  st.textContent = '正在获取二维码…';
+  var r = await call('qrGenerate');
+  if (!r || !r.ok) {
+    st.textContent = (r && r.msg) || '二维码获取失败';
+    return;
+  }
+  qrKey = r.key;
+  $('#qrbox').innerHTML = '';
+  try {
+    new QRCode($('#qrbox'), {
+      text: r.url,
+      width: 200,
+      height: 200,
+      colorDark: '#18191C',
+      colorLight: '#FFFFFF',
+      correctLevel: QRCode.CorrectLevel.M
+    });
+  } catch (e) {
+    st.textContent = '二维码渲染失败';
+    return;
+  }
+  st.textContent = '请用 B 站 App 扫码';
+  qrTimer = setInterval(pollQR, 2000);
+}
+
+async function pollQR() {
+  if (!qrKey) return;
+  var r = await call('qrPoll', qrKey);
+  if (!r) return;
+  var st = $('#qrStatus');
+  if (r.code === 86101) {
+    st.textContent = '请用 B 站 App 扫码';
+  } else if (r.code === 86090) {
+    st.textContent = '已扫码，请在手机上确认登录';
+  } else if (r.code === 86038) {
+    qrStop();
+    st.textContent = '二维码已失效，点下面刷新';
+  } else if (r.code === 0) {
+    qrStop();
+    st.textContent = '登录成功，正在校验账号…';
+    var nav = await call('saveLogin', r.cookie || '');
+    if (nav && nav.isLogin) {
+      S.cfg.isLogin = true;
+      S.cfg.uname = nav.uname || '';
+      S.cfg.face = nav.face || '';
+      S.cfg.cookie = r.cookie || '';
+      st.className = 'qrstatus ok';
+      st.textContent = '已登录' + (nav.uname ? '：' + nav.uname : '');
+      renderSetting();
+      resetSizeProbe();
+      setTimeout(function () {
+        closeOverlay($('#qrOverlay'));
+        qrStop();
+        go('setting');
+      }, 700);
+    } else {
+      st.textContent = '登录校验失败，请重试';
+    }
+  } else if (r.code === -1 && r.msg) {
+    qrStop();
+    st.textContent = r.msg;
+  }
+}
+
+$('#btnQR').addEventListener('click', openQR);
+$('#qrRefresh').addEventListener('click', newQR);
+$('#qrClose').addEventListener('click', function () {
+  qrStop();
+  closeOverlay($('#qrOverlay'));
+});
+$('#qrOverlay').addEventListener('click', function (e) {
+  if (e.target.id === 'qrOverlay') {
+    qrStop();
+    closeOverlay($('#qrOverlay'));
+  }
+});
+$('#btnLogout').addEventListener('click', function () {
+  if (Native.logout) Native.logout();
+});
+$('#btnRefresh').addEventListener('click', async function () {
+  var r = await call('refreshUser');
+  if (r && r.isLogin) {
+    S.cfg.uname = r.uname || '';
+    S.cfg.face = r.face || '';
+    renderLogin();
+    toast('已刷新');
+  } else {
+    S.cfg.isLogin = false;
+    renderLogin();
+    toast('登录已失效，请重新登录');
+  }
+});
+
+window.__loginDone = function () {
+  var c = sync('config');
+  if (c) {
+    S.cfg.isLogin = !!c.isLogin;
+    S.cfg.uname = c.uname || '';
+    S.cfg.face = c.face || '';
+    S.cfg.cookie = c.cookie || '';
+  }
+  renderSetting();
+  resetSizeProbe();
+  toast(S.cfg.isLogin ? '登录成功' : '已退出登录');
+};
+
+/* 登录态变了：能下的清晰度与体积估算都要重来 */
+function resetSizeProbe() {
+  S.sizeCache = {};
+  S.sizes = {};
+  if (S.parsed) probeQualities();
+}
+
+function fullQnName(q) {
+  var m = {
+    0: '自动（最高可用）',
+    127: '8K 超高清', 126: '杜比视界', 125: 'HDR 真彩', 120: '4K 超清', 116: '1080P60',
+    112: '1080P+', 80: '1080P 高清', 74: '720P60', 64: '720P 高清', 32: '480P 清晰', 16: '360P 流畅'
+  };
+  return m[q] || ('清晰度 ' + q);
+}
+
+$$('.stepper').forEach(function (st) {
+  st.addEventListener('click', function (e) {
+    var b = e.target.closest('button');
+    if (!b) return;
+    var k = st.dataset.k, d = parseInt(b.dataset.d, 10);
+    var lim = LIMIT[k] || [0, 99];
+    S.cfg[k] = Math.max(lim[0], Math.min(lim[1], (S.cfg[k] || 0) + d));
+    st.querySelector('span').textContent = S.cfg[k];
+    syncCfg();
+  });
+});
+
+$$('.switch[data-k]').forEach(function (sw) {
+  sw.addEventListener('click', function () {
+    var k = sw.dataset.k;
+    S.cfg[k] = !S.cfg[k];
+    sw.classList.toggle('on', S.cfg[k]);
+    syncCfg();
+  });
+});
+
+$('#btnQn').addEventListener('click', function () {
+  var html = '<h4>默认清晰度</h4>';
+  QN_ALL.forEach(function (q) {
+    html += '<div class="frow" data-qn="' + q + '" style="padding:14px 4px">'
+      + '<div class="lab">' + fullQnName(q) + '</div>'
+      + '<div style="color:' + (q === S.cfg.qn ? '#FB7299' : 'transparent') + ';font-weight:700">✓</div></div>';
+  });
+  html += '<div class="hint" style="margin-top:10px">「自动」会按当前账号权限取可选的最高清晰度；未登录时最高通常只有 480P。</div>';
+  $('#sheet').innerHTML = html;
+  openOverlay($('#overlay'));
+  $('#sheet').addEventListener('click', function (e) {
+    var row = e.target.closest('[data-qn]');
+    if (!row) return;
+    S.cfg.qn = parseInt(row.dataset.qn, 10);
+    syncCfg();
+    renderSetting();
+    closeOverlay($('#overlay'));
+    if (S.parsed) renderResult();
+  });
+});
+$('#overlay').addEventListener('click', function (e) {
+  if (e.target.id === 'overlay') closeOverlay($('#overlay'));
+});
+
+$('#cookie').addEventListener('change', async function () {
+  S.cfg.cookie = this.value.trim();
+  syncCfg();
+  if (!S.cfg.cookie) {
+    S.cfg.isLogin = false;
+    renderSetting();
+    toast('已清空');
+    return;
+  }
+  toast('校验中…');
+  var r = await call('refreshUser');
+  if (r && r.isLogin) {
+    S.cfg.isLogin = true;
+    S.cfg.uname = r.uname || '';
+    S.cfg.face = r.face || '';
+    toast('Cookie 有效' + (r.uname ? '：' + r.uname : ''));
+  } else {
+    S.cfg.isLogin = false;
+    toast('Cookie 无效或已过期');
+  }
+  renderSetting();
+});
+
+/* ============================================================
+   启动
+============================================================ */
+(function init() {
+  var c = sync('config');
+  if (c) {
+    S.cfg = {
+      threads: c.threads, maxTask: c.maxTask, qn: c.qn,
+      danmaku: c.danmaku, autoSave: c.autoSave, cookie: c.cookie || '',
+      isLogin: !!c.isLogin, uname: c.uname || '', face: c.face || '',
+      version: c.version || '', versionCode: c.versionCode || ''
+    };
+    if (c.version) $('#ver').textContent = fmtVer(c.version);
+  }
+  renderSetting();
+  // 有 Cookie 但没昵称（比如手动填的），后台补一次
+  if (S.cfg.isLogin && !S.cfg.uname) {
+    call('refreshUser').then(function (r) {
+      if (r && r.isLogin) {
+        S.cfg.uname = r.uname || '';
+        S.cfg.face = r.face || '';
+        renderLogin();
+      }
+    });
+  }
+  pollTasks();
+  setInterval(pollTasks, 1000);
+
+  var shared = Native.pendingText ? Native.pendingText() : '';
+  if (shared) window.__shared(shared);
+
+  requestAnimationFrame(function () { layoutLiquid(false); });
+  setTimeout(function () { layoutLiquid(false); }, 120);
+  window.addEventListener('resize', function () { layoutLiquid(false); });
+  window.addEventListener('orientationchange', function () { layoutLiquid(false); });
+})();
+</script>
+</body>
+</html>

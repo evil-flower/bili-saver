@@ -1,0 +1,720 @@
+package com.evilflower.bilisave.cmp;
+
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.util.Base64;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * B 站接口封装。只依赖 org.json + HttpURLConnection，无第三方库。
+ */
+public class BiliApi {
+
+    public static final String UA =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                    + "Chrome/126.0.0.0 Safari/537.36";
+
+    public static final String REF_VIDEO = "https://www.bilibili.com/";
+    public static final String REF_BANGUMI = "https://www.bilibili.com/bangumi/";
+
+    public static final String MOBILE_UA =
+            "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) "
+                    + "Chrome/126.0.0.0 Mobile Safari/537.36";
+
+    /** 登录页（B 站官方 H5，内含扫码 / 短信 / 密码三种方式） */
+    public static final String LOGIN_URL =
+            "https://passport.bilibili.com/h5-app/passport/login?gourl=https%3A%2F%2Fwww.bilibili.com&navhide=1";
+
+    /** 用户 Cookie（SESSDATA 等），登录后才有 1080P+ */
+    public static volatile String cookie = "";
+
+    // ---------------------------------------------------------------- 网络基础
+
+    public static HttpURLConnection open(String url, String referer) throws IOException {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setConnectTimeout(15000);
+        c.setReadTimeout(30000);
+        // 实测：只带 UA+Referer 会被 B 站 WAF 判 412，
+        // 必须凑齐 Origin + Sec-Fetch-* 这一整套浏览器指纹才放行。
+        c.setRequestProperty("User-Agent", UA);
+        c.setRequestProperty("Referer", referer == null ? REF_VIDEO : referer);
+        c.setRequestProperty("Origin", "https://www.bilibili.com");
+        c.setRequestProperty("Accept", "application/json, text/plain, */*");
+        c.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9");
+        c.setRequestProperty("Accept-Encoding", "identity");
+        c.setRequestProperty("Sec-Fetch-Site", "same-site");
+        c.setRequestProperty("Sec-Fetch-Mode", "cors");
+        c.setRequestProperty("Sec-Fetch-Dest", "empty");
+        c.setRequestProperty("sec-ch-ua",
+                "\"Chromium\";v=\"126\", \"Google Chrome\";v=\"126\", \"Not-A.Brand\";v=\"24\"");
+        c.setRequestProperty("sec-ch-ua-mobile", "?0");
+        c.setRequestProperty("sec-ch-ua-platform", "\"Windows\"");
+        if (cookie != null && cookie.length() > 0) {
+            c.setRequestProperty("Cookie", cookie);
+        }
+        return c;
+    }
+
+    static String readAll(InputStream in) throws IOException {
+        BufferedReader r = new BufferedReader(new InputStreamReader(in, "UTF-8"));
+        StringBuilder sb = new StringBuilder();
+        char[] buf = new char[8192];
+        int n;
+        while ((n = r.read(buf)) > 0) sb.append(buf, 0, n);
+        r.close();
+        return sb.toString();
+    }
+
+    public static String get(String url, String referer) throws IOException {
+        HttpURLConnection c = open(url, referer);
+        int code = c.getResponseCode();
+        InputStream in = (code >= 200 && code < 400) ? c.getInputStream() : c.getErrorStream();
+        String body = in == null ? "" : readAll(in);
+        c.disconnect();
+        if (code == 412) {
+            throw new IOException("B站风控拦截(412)：去「设置」填 Cookie 后重试");
+        }
+        if (code < 200 || code >= 400) throw new IOException("HTTP " + code);
+        return body;
+    }
+
+    public static JSONObject getJson(String url, String referer) throws Exception {
+        return new JSONObject(get(url, referer));
+    }
+
+    private static volatile boolean buvidTried = false;
+
+    public static void buvidReset() {
+        buvidTried = false;
+    }
+
+    /** 首次请求前补一个 buvid3 指纹，能明显降低被 412 拦截的概率 */
+    public static synchronized void ensureBuvid() {
+        if (buvidTried) return;
+        if (cookie != null && cookie.contains("buvid3=")) {
+            buvidTried = true;
+            return;
+        }
+        buvidTried = true;
+        try {
+            JSONObject r = new JSONObject(get("https://api.bilibili.com/x/frontend/finger/spi", REF_VIDEO));
+            JSONObject d = r.optJSONObject("data");
+            if (d != null) {
+                String b3 = d.optString("b_3");
+                if (b3.length() > 0) {
+                    String base = cookie == null ? "" : cookie.trim();
+                    if (base.length() > 0 && !base.endsWith(";")) base = base + "; ";
+                    cookie = base + "buvid3=" + b3;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    // ---------------------------------------------------------------- 链接解析
+
+    static String resolveShort(String url) {
+        try {
+            HttpURLConnection c = open(url, REF_VIDEO);
+            c.setInstanceFollowRedirects(true);
+            c.setRequestMethod("GET");
+            c.getResponseCode();
+            String finalUrl = c.getURL() == null ? url : c.getURL().toString();
+            c.disconnect();
+            if (finalUrl != null && finalUrl.length() > 0) return finalUrl;
+        } catch (Exception ignored) {
+        }
+        return url;
+    }
+
+    /** 从任意分享文案里抠出第一个 http(s) 链接 */
+    static final Pattern URL_PAT =
+            Pattern.compile("https?://[A-Za-z0-9\\-._~:/?#\\[\\]@!$&'()*+,;=%]+");
+
+    static String extractUrl(String text) {
+        if (text == null) return null;
+        Matcher m = URL_PAT.matcher(text);
+        if (m.find()) return m.group();
+        // 没有协议头，但明显是 B 站链接
+        Matcher m2 = Pattern.compile("((?:www\\.)?(?:b23\\.tv|bilibili\\.com)/[^\\s\\u4e00-\\u9fa5]+)")
+                .matcher(text);
+        if (m2.find()) return "https://" + m2.group(1);
+        return null;
+    }
+
+    static String pick(String s, String regex, int group) {
+        Matcher m = Pattern.compile(regex, Pattern.CASE_INSENSITIVE).matcher(s);
+        if (m.find()) return m.group(group);
+        return null;
+    }
+
+    static String thumb(String imgUrl) {
+        if (imgUrl == null || imgUrl.length() == 0) return "";
+        if (imgUrl.startsWith("//")) imgUrl = "https:" + imgUrl;
+        try {
+            HttpURLConnection c = open(imgUrl, REF_VIDEO);
+            InputStream in = c.getInputStream();
+            Bitmap b = BitmapFactory.decodeStream(in);
+            in.close();
+            c.disconnect();
+            if (b == null) return "";
+            int w = 480;
+            if (b.getWidth() > w) {
+                b = Bitmap.createScaledBitmap(b, w, Math.max(1, b.getHeight() * w / b.getWidth()), true);
+            }
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            b.compress(Bitmap.CompressFormat.JPEG, 72, bo);
+            return "data:image/jpeg;base64," + Base64.encodeToString(bo.toByteArray(), Base64.NO_WRAP);
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** 解析用户输入，返回给前端的结果 JSON */
+    public static JSONObject parse(String raw) {
+        JSONObject out = new JSONObject();
+        try {
+            String url = (raw == null ? "" : raw.trim());
+            if (url.length() == 0) throw new IOException("请输入链接");
+
+            ensureBuvid();
+            // B 站「复制链接」是一整段带中文的分享文案，先抠出真正的 URL 再谈解析
+            String link = extractUrl(url);
+            if (link != null) {
+                url = link;
+                if (url.contains("b23.tv") || url.contains("bili2233.cn")) url = resolveShort(url);
+            }
+
+            String bv = pick(url, "(BV[0-9A-Za-z]{10})", 1);
+            String epId = pick(url, "ep(\\d+)", 1);
+            String ssId = pick(url, "ss(\\d+)", 1);
+            String avId = pick(url, "av(\\d{3,})", 1);
+
+            if (bv == null && epId == null && ssId == null && avId == null) {
+                // 允许直接粘贴 BV 号 / av 号
+                bv = pick(url, "^(BV[0-9A-Za-z]{10})$", 1);
+                if (bv == null) throw new IOException("没识别出视频链接，支持 BV/av/ep/ss 与 b23.tv 短链");
+            }
+
+            JSONObject res;
+            if (bv != null) res = parseVideo(bv);
+            else if (epId != null) res = parsePgc("ep_id", epId);
+            else if (ssId != null) res = parsePgc("season_id", ssId);
+            else res = parseVideo("av" + avId);
+
+            out.put("ok", true);
+            out.put("kind", res.getString("kind"));
+            out.put("title", res.getString("title"));
+            out.put("owner", res.optString("owner"));
+            out.put("cover", res.optString("cover"));
+            out.put("bvid", res.optString("bvid"));
+            out.put("ep", res.optLong("ep"));
+            out.put("groups", res.getJSONArray("groups"));
+            out.put("count", res.getInt("count"));
+        } catch (Exception e) {
+            try {
+                out.put("ok", false);
+                out.put("msg", e.getMessage() == null ? e.toString() : e.getMessage());
+            } catch (Exception ignored) {
+            }
+        }
+        return out;
+    }
+
+    static JSONObject parseVideo(String bvidOrAv) throws Exception {
+        String q = bvidOrAv.startsWith("av") ? ("aid=" + bvidOrAv.substring(2)) : ("bvid=" + bvidOrAv);
+        JSONObject r = getJson("https://api.bilibili.com/x/web-interface/view?" + q, REF_VIDEO);
+        if (r.optInt("code") != 0) {
+            throw new IOException("接口错误 " + r.optInt("code") + ": " + r.optString("message"));
+        }
+        JSONObject d = r.getJSONObject("data");
+        JSONObject res = new JSONObject();
+        res.put("kind", "video");
+        res.put("title", d.optString("title"));
+        res.put("bvid", d.optString("bvid"));
+        res.put("owner", d.optJSONObject("owner") == null ? "" : d.getJSONObject("owner").optString("name"));
+        res.put("cover", thumb(d.optString("pic")));
+
+        JSONArray groups = new JSONArray();
+        int count = 0;
+
+        JSONArray pages = d.optJSONArray("pages");
+        JSONObject season = d.optJSONObject("ugc_season");
+        boolean multiP = pages != null && pages.length() > 1;
+
+        if (season != null) {
+            // 合集：按分节列出，标注当前 UP 主合集名
+            String seasonTitle = season.optString("title");
+            JSONArray sections = season.optJSONArray("sections");
+            if (sections != null) {
+                for (int i = 0; i < sections.length(); i++) {
+                    JSONObject sec = sections.getJSONObject(i);
+                    JSONArray eps = sec.optJSONArray("episodes");
+                    if (eps == null) continue;
+                    JSONArray items = new JSONArray();
+                    for (int j = 0; j < eps.length(); j++) {
+                        JSONObject e = eps.getJSONObject(j);
+                        JSONObject item = new JSONObject();
+                        item.put("bvid", e.optString("bvid"));
+                        item.put("cid", e.optLong("cid"));
+                        item.put("ep", 0);
+                        item.put("title", e.optString("title"));
+                        JSONObject arc = e.optJSONObject("arc");
+                        item.put("dur", arc == null ? 0 : arc.optLong("duration"));
+                        item.put("badge", "");
+                        items.put(item);
+                        count++;
+                    }
+                    JSONObject g = new JSONObject();
+                    String name = sections.length() > 1 ? sec.optString("title") : seasonTitle;
+                    g.put("name", name.length() == 0 ? "合集" : name);
+                    g.put("items", items);
+                    groups.put(g);
+                }
+            }
+            res.put("kind", "video");
+        } else if (pages != null) {
+            JSONArray items = new JSONArray();
+            for (int i = 0; i < pages.length(); i++) {
+                JSONObject p = pages.getJSONObject(i);
+                JSONObject item = new JSONObject();
+                item.put("bvid", d.optString("bvid"));
+                item.put("cid", p.optLong("cid"));
+                item.put("ep", 0);
+                String part = p.optString("part");
+                item.put("title", multiP ? ("P" + p.optInt("page") + " " + part) : d.optString("title"));
+                item.put("dur", p.optLong("duration"));
+                item.put("badge", "");
+                items.put(item);
+                count++;
+            }
+            JSONObject g = new JSONObject();
+            g.put("name", multiP ? ("选集 (" + pages.length() + "P)") : "视频");
+            g.put("items", items);
+            groups.put(g);
+        }
+        res.put("groups", groups);
+        res.put("count", count);
+        return res;
+    }
+
+    static JSONObject parsePgc(String idKey, String idVal) throws Exception {
+        JSONObject r = getJson("https://api.bilibili.com/pgc/view/web/season?" + idKey + "=" + idVal, REF_BANGUMI);
+        if (r.optInt("code") != 0 || r.optJSONObject("result") == null) {
+            throw new IOException("番剧接口错误 " + r.optInt("code") + ": " + r.optString("message"));
+        }
+        JSONObject d = r.getJSONObject("result");
+        JSONObject res = new JSONObject();
+        res.put("kind", "pgc");
+        String title = d.optString("title");
+        if (title.length() == 0) title = d.optString("season_title");
+        res.put("title", title);
+        res.put("owner", "番剧 / 影视");
+        res.put("cover", thumb(d.optString("cover")));
+        res.put("bvid", "");
+        res.put("ep", 0);
+
+        JSONArray groups = new JSONArray();
+        int count = 0;
+
+        JSONArray eps = d.optJSONArray("episodes");
+        if (eps != null && eps.length() > 0) {
+            JSONArray items = new JSONArray();
+            for (int i = 0; i < eps.length(); i++) {
+                JSONObject e = eps.getJSONObject(i);
+                JSONObject item = new JSONObject();
+                item.put("bvid", e.optString("bvid"));
+                item.put("cid", e.optLong("cid"));
+                item.put("ep", e.optLong("id"));
+                item.put("aid", e.optLong("aid"));
+                String t = e.optString("title");
+                String lt = e.optString("long_title");
+                if (t.matches("\\d{1,4}")) t = "第" + t + "集";   // 接口里 title 常常只是序号
+                if (lt.length() > 0 && !lt.equals(t)) t = t + " " + lt;
+                item.put("title", t);
+                item.put("dur", e.optLong("duration") / 1000L);
+                item.put("badge", e.optString("badge"));
+                items.put(item);
+                count++;
+            }
+            JSONObject g = new JSONObject();
+            g.put("name", "剧集 (" + eps.length() + ")");
+            g.put("items", items);
+            groups.put(g);
+        }
+
+        // 花絮 / 预告 / 看点等分节
+        JSONArray sections = d.optJSONArray("section");
+        if (sections != null) {
+            for (int i = 0; i < sections.length(); i++) {
+                JSONObject sec = sections.getJSONObject(i);
+                JSONArray seps = sec.optJSONArray("episodes");
+                if (seps == null || seps.length() == 0) continue;
+                JSONArray items = new JSONArray();
+                for (int j = 0; j < seps.length(); j++) {
+                    JSONObject e = seps.getJSONObject(j);
+                    JSONObject item = new JSONObject();
+                    item.put("bvid", e.optString("bvid"));
+                    item.put("cid", e.optLong("cid"));
+                    item.put("ep", e.optLong("id"));
+                    item.put("aid", e.optLong("aid"));
+                    item.put("title", e.optString("title"));
+                    item.put("dur", e.optLong("duration") / 1000L);
+                    item.put("badge", e.optString("badge"));
+                    items.put(item);
+                    count++;
+                }
+                JSONObject g = new JSONObject();
+                g.put("name", sec.optString("title"));
+                g.put("items", items);
+                groups.put(g);
+            }
+        }
+
+        res.put("groups", groups);
+        res.put("count", count);
+        return res;
+    }
+
+    // ---------------------------------------------------------------- 取流
+
+    public static final int[][] QUALITY = {
+            {127, 8}, {126, 8}, {125, 8}, {120, 8}, {116, 6},
+            {112, 5}, {80, 4}, {74, 3}, {64, 2}, {32, 1}, {16, 0}
+    };
+
+    public static String qualityName(int qn) {
+        switch (qn) {
+            case 0: return "自动";
+            case 127: return "8K 超高清";
+            case 126: return "杜比视界";
+            case 125: return "HDR 真彩";
+            case 120: return "4K 超清";
+            case 116: return "1080P60";
+            case 112: return "1080P+";
+            case 80: return "1080P 高清";
+            case 74: return "720P60";
+            case 64: return "720P 高清";
+            case 32: return "480P 清晰";
+            case 16: return "360P 流畅";
+            default: return "未知 " + qn;
+        }
+    }
+
+    static JSONObject playurlRaw(String kind, String bvid, long cid, long ep, int qn) throws Exception {
+        boolean pgc = "pgc".equals(kind);
+        ensureBuvid();
+        if (qn <= 0) qn = 127;
+        String url;
+        if (pgc) {
+            url = "https://api.bilibili.com/pgc/player/web/playurl?ep_id=" + ep
+                    + "&cid=" + cid + "&qn=" + qn + "&fnval=4048&fourk=1&platform=pc";
+        } else {
+            url = "https://api.bilibili.com/x/player/playurl?bvid=" + bvid
+                    + "&cid=" + cid + "&qn=" + qn + "&fnval=4048&fourk=1&platform=pc";
+        }
+        JSONObject r = getJson(url, pgc ? REF_BANGUMI : REF_VIDEO);
+        int code = r.optInt("code");
+        if (code != 0) {
+            String msg = r.optString("message");
+            if (code == -10403) msg = "该清晰度需要大会员";
+            throw new IOException(msg.length() == 0 ? ("接口错误 " + code) : msg);
+        }
+        return r;
+    }
+
+    /**
+     * 这个视频实际有哪些清晰度（HDR / 4K / 8K 都在这里，不能写死）。
+     * 返回 { ok, items:[{qn,name}] }
+     */
+    public static JSONObject qualities(String kind, String bvid, long cid, long ep) {
+        JSONObject out = new JSONObject();
+        try {
+            JSONObject r = playurlRaw(kind, bvid, cid, ep, 127);
+            JSONObject d = "pgc".equals(kind) ? r.optJSONObject("result") : r.optJSONObject("data");
+            if (d == null) throw new IOException("没有播放数据");
+
+            JSONArray items = new JSONArray();
+            JSONArray aq = d.optJSONArray("accept_quality");
+            JSONArray ad = d.optJSONArray("accept_description");
+            if (aq != null && aq.length() > 0) {
+                for (int i = 0; i < aq.length(); i++) {
+                    int qn = aq.optInt(i);
+                    String name = (ad != null && i < ad.length()) ? ad.optString(i) : qualityName(qn);
+                    JSONObject it = new JSONObject();
+                    it.put("qn", qn);
+                    it.put("name", name);
+                    items.put(it);
+                }
+            } else {
+                // 兜底：用实际的 dash 流去重
+                JSONObject dash = d.optJSONObject("dash");
+                JSONArray vids = dash == null ? null : dash.optJSONArray("video");
+                java.util.TreeSet<Integer> ids = new java.util.TreeSet<>(
+                        java.util.Collections.reverseOrder());
+                for (int i = 0; vids != null && i < vids.length(); i++) {
+                    ids.add(vids.getJSONObject(i).optInt("id"));
+                }
+                for (Integer qn : ids) {
+                    JSONObject it = new JSONObject();
+                    it.put("qn", qn);
+                    it.put("name", qualityName(qn));
+                    items.put(it);
+                }
+            }
+            out.put("ok", items.length() > 0);
+            out.put("items", items);
+        } catch (Exception e) {
+            try {
+                out.put("ok", false);
+                out.put("msg", e.getMessage() == null ? e.toString() : e.getMessage());
+            } catch (Exception ignored) {}
+        }
+        return out;
+    }
+
+    /**
+     * 取播放地址。返回 { videoUrl, videoBackups[], audioUrl, audioBackups[], size, qn, codec, durl }
+     */
+    public static JSONObject playurl(String kind, String bvid, long cid, long ep, int qn, boolean audioOnly)
+            throws Exception {
+        boolean pgc = "pgc".equals(kind);
+        JSONObject r = playurlRaw(kind, bvid, cid, ep, qn);
+        JSONObject d = pgc ? r.optJSONObject("result") : r.optJSONObject("data");
+        if (d == null) throw new IOException("没有拿到播放数据");
+
+        JSONObject out = new JSONObject();
+        JSONObject dash = d.optJSONObject("dash");
+
+        if (dash == null) {
+            // 老接口兜底：整段 mp4
+            JSONArray durl = d.optJSONArray("durl");
+            if (durl == null || durl.length() == 0) throw new IOException("该视频没有可用播放地址");
+            JSONObject u = durl.getJSONObject(0);
+            out.put("durl", u.optString("url"));
+            out.put("size", u.optLong("size"));
+            out.put("qn", qn);
+            out.put("codec", "mp4");
+            out.put("quality", qualityName(qn));
+            return out;
+        }
+
+        JSONArray videos = dash.optJSONArray("video");
+        JSONArray audios = dash.optJSONArray("audio");
+
+        JSONObject best = null;
+        int bestQn = -1;
+        for (int i = 0; videos != null && i < videos.length(); i++) {
+            JSONObject v = videos.getJSONObject(i);
+            int id = v.optInt("id");
+            if (id > qn) continue;
+            if (id > bestQn) {
+                best = v;
+                bestQn = id;
+            } else if (id == bestQn && best != null && v.optInt("codecid") == 7
+                    && best.optInt("codecid") != 7) {
+                best = v; // 同清晰度优先 AVC，兼容性最好
+            }
+        }
+        if (best == null && videos != null && videos.length() > 0) {
+            best = videos.getJSONObject(0);
+            bestQn = best.optInt("id");
+        }
+        if (best == null) throw new IOException("没有找到视频流");
+
+        if (!audioOnly) {
+            out.put("videoUrl", best.optString("baseUrl"));
+            out.put("videoBackups", best.optJSONArray("backupUrl") == null
+                    ? new JSONArray() : best.getJSONArray("backupUrl"));
+        }
+
+        JSONObject bestA = null;
+        long bestBw = -1;
+        for (int i = 0; audios != null && i < audios.length(); i++) {
+            JSONObject a = audios.getJSONObject(i);
+            long bw = a.optLong("bandwidth");
+            if (bw > bestBw) {
+                bestBw = bw;
+                bestA = a;
+            }
+        }
+        if (bestA != null) {
+            out.put("audioUrl", bestA.optString("baseUrl"));
+            out.put("audioBackups", bestA.optJSONArray("backupUrl") == null
+                    ? new JSONArray() : bestA.getJSONArray("backupUrl"));
+            out.put("audioSize", bestA.optLong("size"));
+        }
+
+        out.put("videoSize", best.optLong("size"));
+        out.put("qn", bestQn);
+        out.put("codec", best.optInt("codecid") == 12 ? "hevc" : (best.optInt("codecid") == 13 ? "av1" : "avc"));
+        out.put("quality", qualityName(bestQn));
+        out.put("width", best.optInt("width"));
+        out.put("height", best.optInt("height"));
+        return out;
+    }
+
+    /** 弹幕 XML */
+    public static String danmaku(long cid) {
+        try {
+            return get("https://comment.bilibili.com/" + cid + ".xml", REF_VIDEO);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    // ---------------------------------------------------------------- 账号
+
+    /** 从 CookieManager 返回的一长串里挑出需要的那几个 */
+    public static String pickCookie(String all, String key) {
+        if (all == null) return "";
+        for (String seg : all.split(";")) {
+            String s = seg.trim();
+            if (s.startsWith(key + "=")) return s.substring(key.length() + 1).trim();
+        }
+        return "";
+    }
+
+    /** 是否有有效 SESSDATA */
+    public static boolean hasLogin() {
+        return cookie != null && pickCookie(cookie, "SESSDATA").length() > 10;
+    }
+
+    // ---------------------------------------------------------------- 扫码登录
+
+    /** 申请二维码：{ok, key, url} */
+    public static JSONObject qrGenerate() {
+        JSONObject out = new JSONObject();
+        try {
+            ensureBuvid();
+            JSONObject r = getJson(
+                    "https://passport.bilibili.com/x/passport-login/web/qrcode/generate?source=main-fe-header",
+                    REF_VIDEO);
+            JSONObject d = r.optJSONObject("data");
+            if (d == null) throw new IOException("接口无数据 " + r.optString("message"));
+            out.put("ok", true);
+            out.put("key", d.optString("qrcode_key"));
+            out.put("url", d.optString("url"));
+        } catch (Exception e) {
+            try {
+                out.put("ok", false);
+                out.put("msg", e.getMessage() == null ? e.toString() : e.getMessage());
+            } catch (Exception ignored) {}
+        }
+        return out;
+    }
+
+    /**
+     * 轮询扫码状态。
+     * code：0 成功 / 86101 未扫码 / 86090 已扫码待确认 / 86038 已失效
+     */
+    public static JSONObject qrPoll(String key) {
+        JSONObject out = new JSONObject();
+        HttpURLConnection c = null;
+        try {
+            ensureBuvid();
+            String url = "https://passport.bilibili.com/x/passport-login/web/qrcode/poll?qrcode_key="
+                    + key + "&source=main-fe-header";
+            c = open(url, REF_VIDEO);
+            int hc = c.getResponseCode();
+            InputStream in = (hc >= 200 && hc < 400) ? c.getInputStream() : c.getErrorStream();
+            String body = in == null ? "" : readAll(in);
+            java.util.Map<String, java.util.List<String>> hf = c.getHeaderFields();
+            c.disconnect();
+            c = null;
+
+            JSONObject r = new JSONObject(body);
+            JSONObject d = r.optJSONObject("data");
+            int code = d == null ? -1 : d.optInt("code");
+            out.put("ok", true);
+            out.put("code", code);
+            out.put("msg", d == null ? r.optString("message") : d.optString("message"));
+
+            if (code == 0) {
+                java.util.LinkedHashMap<String, String> kv = new java.util.LinkedHashMap<>();
+                // 1) 先看响应里的 Set-Cookie
+                String[] need = {"SESSDATA", "bili_jct", "DedeUserID", "DedeUserID__ckMd5", "sid"};
+                if (hf != null) {
+                    for (java.util.Map.Entry<String, java.util.List<String>> e : hf.entrySet()) {
+                        if (e.getKey() == null || !e.getKey().equalsIgnoreCase("Set-Cookie")) continue;
+                        for (String sc : e.getValue()) {
+                            int semi = sc.indexOf(';');
+                            String pair = semi > 0 ? sc.substring(0, semi) : sc;
+                            int eq = pair.indexOf('=');
+                            if (eq <= 0) continue;
+                            String name = pair.substring(0, eq).trim();
+                            String val = pair.substring(eq + 1).trim();
+                            for (String n : need) {
+                                if (n.equals(name) && val.length() > 0) kv.put(n, val);
+                            }
+                        }
+                    }
+                }
+                // 2) 再看 data.url 里的 crossDomain 参数兜底
+                String cross = d.optString("url");
+                if (cross.contains("?")) {
+                    String qs = cross.substring(cross.indexOf('?') + 1);
+                    for (String seg : qs.split("&")) {
+                        int eq = seg.indexOf('=');
+                        if (eq <= 0) continue;
+                        String name = seg.substring(0, eq);
+                        String val = java.net.URLDecoder.decode(seg.substring(eq + 1), "UTF-8");
+                        for (String n : need) {
+                            if (n.equals(name) && val.length() > 0 && !kv.containsKey(n)) kv.put(n, val);
+                        }
+                    }
+                }
+                StringBuilder sb = new StringBuilder();
+                for (String n : need) {
+                    String v = kv.get(n);
+                    if (v != null && v.length() > 0) {
+                        if (sb.length() > 0) sb.append("; ");
+                        sb.append(n).append("=").append(v);
+                    }
+                }
+                out.put("cookie", sb.toString());
+            }
+        } catch (Exception e) {
+            if (c != null) c.disconnect();
+            try {
+                out.put("ok", false);
+                out.put("code", -1);
+                out.put("msg", e.getMessage() == null ? e.toString() : e.getMessage());
+            } catch (Exception ignored) {}
+        }
+        return out;
+    }
+
+    /** 当前账号信息：{isLogin, uname, face, vip} */    public static JSONObject nav() {
+        JSONObject out = new JSONObject();
+        try {
+            ensureBuvid();
+            JSONObject r = getJson("https://api.bilibili.com/x/web-interface/nav", REF_VIDEO);
+            JSONObject d = r.optJSONObject("data");
+            boolean login = d != null && d.optBoolean("isLogin");
+            out.put("isLogin", login);
+            out.put("uname", login ? d.optString("uname") : "");
+            out.put("face", login ? d.optString("face") : "");
+            out.put("vip", login && d.optInt("vipStatus") == 1);
+        } catch (Exception e) {
+            try {
+                out.put("isLogin", hasLogin());
+                out.put("uname", "");
+                out.put("err", String.valueOf(e.getMessage()));
+            } catch (Exception ignored) {}
+        }
+        return out;
+    }
+}

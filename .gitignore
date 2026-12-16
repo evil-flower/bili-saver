@@ -1,0 +1,15 @@
+android/build/
+android/app/build/
+android/.gradle/
+compose/build/
+compose/app/build/
+compose/.gradle/
+.gradle/
+.preview/
+versions/
+*.apk
+local.properties
+
+.idea/
+*.iml
+.kotlin/
