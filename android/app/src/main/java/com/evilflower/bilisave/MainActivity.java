@@ -8,7 +8,9 @@ import android.os.PowerManager;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
+import android.webkit.ConsoleMessage;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -35,6 +37,9 @@ public class MainActivity extends android.app.Activity {
                 View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
 
+        AppLog.init(getApplicationContext());
+        AppLog.installCrashHandler();
+        AppLog.i("App", "应用启动");
         dm = DownloadManager.get(this);
 
         web = new WebView(this);
@@ -49,6 +54,17 @@ public class MainActivity extends android.app.Activity {
         s.setCacheMode(WebSettings.LOAD_NO_CACHE);
         s.setTextZoom(100);
         web.setWebViewClient(new WebViewClient());
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onConsoleMessage(ConsoleMessage m) {
+                try {
+                    if (m != null && m.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                        AppLog.w("WebView", m.message() + " @" + m.sourceId() + ":" + m.lineNumber());
+                    }
+                } catch (Exception ignored) {}
+                return false;
+            }
+        });
         web.addJavascriptInterface(new Bridge(), "Native");
         setContentView(web);
         web.loadUrl("file:///android_asset/index.html");
@@ -58,6 +74,7 @@ public class MainActivity extends android.app.Activity {
             Intent it = getIntent();
             if (it != null && Intent.ACTION_SEND.equals(it.getAction())) {
                 pendingText = it.getStringExtra(Intent.EXTRA_TEXT);
+                AppLog.i("Share", "收到分享文本，长度 " + (pendingText == null ? 0 : pendingText.length()));
             }
         } catch (Exception ignored) {}
     }
@@ -84,6 +101,7 @@ public class MainActivity extends android.app.Activity {
         super.onNewIntent(intent);
         if (intent != null && Intent.ACTION_SEND.equals(intent.getAction())) {
             pendingText = intent.getStringExtra(Intent.EXTRA_TEXT);
+            AppLog.i("Share", "收到分享文本，长度 " + (pendingText == null ? 0 : pendingText.length()));
             if (web != null && pendingText != null) {
                 web.evaluateJavascript("window.__shared&&window.__shared("
                         + JSONObject.quote(pendingText) + ")", null);
@@ -330,6 +348,21 @@ public class MainActivity extends android.app.Activity {
                     dm.saveCookie(cookie, nav.optString("uname"), nav.optString("face"));
                 }
                 cb(id, nav.toString());
+            }).start();
+        }
+
+        /** 导出最近 24 小时日志为 zip（自动脱敏），返回 {ok,name,path,bytes,lines} */
+        @JavascriptInterface
+        public void exportLogs(String id) {
+            new Thread(() -> {
+                JSONObject res = AppLog.exportZip(MainActivity.this);
+                if (res.optBoolean("ok", false)) {
+                    AppLog.i("ExportLog", "已导出日志 " + res.optString("name")
+                            + " (" + res.optInt("lines") + " 行, " + res.optLong("bytes") + " B)");
+                } else {
+                    AppLog.w("ExportLog", "导出失败: " + res.optString("msg"));
+                }
+                cb(id, res.toString());
             }).start();
         }
 

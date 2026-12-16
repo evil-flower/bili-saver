@@ -76,6 +76,7 @@ public class DownloadManager {
 
     private DownloadManager(Context c) {
         ctx = c;
+        AppLog.init(c);
         sp = ctx.getSharedPreferences("bilisave", Context.MODE_PRIVATE);
         threads = sp.getInt("threads", 8);
         maxTask = sp.getInt("maxTask", 2);
@@ -167,6 +168,8 @@ public class DownloadManager {
         ExecutorService old = pool;
         pool = Executors.newFixedThreadPool(maxTask);
         old.shutdown();
+        AppLog.i("Config", "配置更新 threads=" + threads + " maxTask=" + maxTask + " qn=" + qn
+                + " danmaku=" + danmaku + " autoSave=" + autoSave);
     }
 
     public String configJson() {
@@ -214,9 +217,11 @@ public class DownloadManager {
         BiliApi.buvidReset();
         sp.edit().putString("cookie", cookie).putString("uname", uname)
                 .putString("face", face).apply();
+        AppLog.i("Account", "登录态已更新");
     }
 
     public void logout() {
+        AppLog.i("Account", "退出登录");
         cookie = "";
         uname = "";
         face = "";
@@ -249,6 +254,8 @@ public class DownloadManager {
                 t.qn = it.optInt("qn", qn);
                 t.audioOnly = it.optBoolean("audioOnly", false);
                 t.total = 0;
+                AppLog.i("Task", "加入任务 " + t.id + " kind=" + t.kind + " bvid=" + t.bvid
+                        + " cid=" + t.cid + " ep=" + t.ep + " qn=" + t.qn + " audioOnly=" + t.audioOnly);
                 tasks.put(t.id, t);
                 ids.put(t.id);
                 submit(t);
@@ -272,6 +279,8 @@ public class DownloadManager {
     private void run(Task t) {
         t.running = true;
         t.lastTime = System.currentTimeMillis();
+        long t0 = System.currentTimeMillis();
+        AppLog.i("Task", "开始任务 " + t.id + " qn=" + t.qn);
         String vPath = new File(tmpDir, t.id + "_v.m4s").getAbsolutePath();
         String aPath = new File(tmpDir, t.id + "_a.m4s").getAbsolutePath();
         File vFile = new File(vPath);
@@ -289,6 +298,7 @@ public class DownloadManager {
             } else if (wantQn <= 0 && noCookie && t.qn < 112) {
                 t.note = "未登录，自动选中 " + t.quality;
             }
+            if (t.note != null && t.note.length() > 0) AppLog.i("Task", t.id + " " + t.note);
 
             Fetcher.Cancel cc = () -> t.cancelled;
             Fetcher.Progress pg = n -> t.done += n;
@@ -334,6 +344,7 @@ public class DownloadManager {
                         resultFile = merged;
                     } else {
                         // 合并失败：分轨导出，至少不白下
+                        AppLog.w("Task", t.id + " 合并失败，降级为分轨保存");
                         separate = true;
                         resultFile = null;
                     }
@@ -373,13 +384,17 @@ public class DownloadManager {
             t.status = "done";
             t.done = t.total > 0 ? t.total : t.done;
             t.speed = 0;
+            AppLog.i("Task", "任务完成 " + t.id + " 质量=" + t.quality + " bytes=" + t.done
+                    + " 耗时=" + ((System.currentTimeMillis() - t0) / 1000) + "s");
             persistDone();
         } catch (Exception e) {
             if (t.cancelled) {
                 t.status = "cancel";
+                AppLog.i("Task", "任务取消 " + t.id);
             } else {
                 t.status = "error";
                 t.error = e.getMessage() == null ? e.toString() : e.getMessage();
+                AppLog.e("Task", "任务失败 " + t.id + " bvid=" + t.bvid + " qn=" + t.qn + ": " + t.error);
             }
             t.speed = 0;
         } finally {
@@ -528,6 +543,7 @@ public class DownloadManager {
     public void cancel(String id) {
         Task t = tasks.get(id);
         if (t == null) return;
+        AppLog.i("Task", "请求取消 " + id);
         t.cancelled = true;
         if (!t.running) t.status = "cancel";
     }
@@ -535,6 +551,7 @@ public class DownloadManager {
     public void retry(String id) {
         Task t = tasks.get(id);
         if (t == null || t.running) return;
+        AppLog.i("Task", "重试 " + id);
         t.cancelled = false;
         t.done = 0;
         t.total = 0;

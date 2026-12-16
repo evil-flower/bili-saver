@@ -78,16 +78,28 @@ public class BiliApi {
     }
 
     public static String get(String url, String referer) throws IOException {
-        HttpURLConnection c = open(url, referer);
-        int code = c.getResponseCode();
-        InputStream in = (code >= 200 && code < 400) ? c.getInputStream() : c.getErrorStream();
-        String body = in == null ? "" : readAll(in);
-        c.disconnect();
-        if (code == 412) {
-            throw new IOException("B站风控拦截(412)：去「设置」填 Cookie 后重试");
+        try {
+            HttpURLConnection c = open(url, referer);
+            int code = c.getResponseCode();
+            InputStream in = (code >= 200 && code < 400) ? c.getInputStream() : c.getErrorStream();
+            String body = in == null ? "" : readAll(in);
+            c.disconnect();
+            if (code == 412) {
+                AppLog.w("Http", "HTTP 412 风控拦截 " + AppLog.hostPath(url));
+                throw new IOException("B站风控拦截(412)：去「设置」填 Cookie 后重试");
+            }
+            if (code < 200 || code >= 400) {
+                AppLog.w("Http", "HTTP " + code + " " + AppLog.hostPath(url));
+                throw new IOException("HTTP " + code);
+            }
+            return body;
+        } catch (IOException e) {
+            String m = e.getMessage() == null ? "" : e.getMessage();
+            if (!m.startsWith("HTTP ") && !m.startsWith("B站风控")) {
+                AppLog.w("Http", "请求异常 " + AppLog.hostPath(url) + ": " + m);
+            }
+            throw e;
         }
-        if (code < 200 || code >= 400) throw new IOException("HTTP " + code);
-        return body;
     }
 
     public static JSONObject getJson(String url, String referer) throws Exception {
@@ -134,7 +146,8 @@ public class BiliApi {
             String finalUrl = c.getURL() == null ? url : c.getURL().toString();
             c.disconnect();
             if (finalUrl != null && finalUrl.length() > 0) return finalUrl;
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            AppLog.w("ShortLink", "短链解析失败 " + AppLog.host(url) + ": " + e.getMessage());
         }
         return url;
     }
@@ -188,6 +201,7 @@ public class BiliApi {
         try {
             String url = (raw == null ? "" : raw.trim());
             if (url.length() == 0) throw new IOException("请输入链接");
+            AppLog.i("Parse", "开始解析，输入长度 " + url.length());
 
             ensureBuvid();
             // B 站「复制链接」是一整段带中文的分享文案，先抠出真正的 URL 再谈解析
@@ -208,11 +222,18 @@ public class BiliApi {
                 if (bv == null) throw new IOException("没识别出视频链接，支持 BV/av/ep/ss 与 b23.tv 短链");
             }
 
+            // 多 P 视频链接里的 ?p=N（缺省为第 1P）
+            int pPage = 1;
+            Matcher pm = Pattern.compile("[?&]p=(\\d+)").matcher(url);
+            if (pm.find()) {
+                try { pPage = Math.max(1, Integer.parseInt(pm.group(1))); } catch (Exception ignored) {}
+            }
+
             JSONObject res;
-            if (bv != null) res = parseVideo(bv);
+            if (bv != null) res = parseVideo(bv, pPage);
             else if (epId != null) res = parsePgc("ep_id", epId);
             else if (ssId != null) res = parsePgc("season_id", ssId);
-            else res = parseVideo("av" + avId);
+            else res = parseVideo("av" + avId, pPage);
 
             out.put("ok", true);
             out.put("kind", res.getString("kind"));
@@ -223,17 +244,20 @@ public class BiliApi {
             out.put("ep", res.optLong("ep"));
             out.put("groups", res.getJSONArray("groups"));
             out.put("count", res.getInt("count"));
+            AppLog.i("Parse", "解析成功 kind=" + out.optString("kind") + " count=" + out.optInt("count"));
         } catch (Exception e) {
             try {
+                String msg = e.getMessage() == null ? e.toString() : e.getMessage();
                 out.put("ok", false);
-                out.put("msg", e.getMessage() == null ? e.toString() : e.getMessage());
+                out.put("msg", msg);
+                AppLog.w("Parse", "解析失败: " + msg);
             } catch (Exception ignored) {
             }
         }
         return out;
     }
 
-    static JSONObject parseVideo(String bvidOrAv) throws Exception {
+    static JSONObject parseVideo(String bvidOrAv, int pPage) throws Exception {
         String q = bvidOrAv.startsWith("av") ? ("aid=" + bvidOrAv.substring(2)) : ("bvid=" + bvidOrAv);
         JSONObject r = getJson("https://api.bilibili.com/x/web-interface/view?" + q, REF_VIDEO);
         if (r.optInt("code") != 0) {
@@ -253,6 +277,8 @@ public class BiliApi {
         JSONArray pages = d.optJSONArray("pages");
         JSONObject season = d.optJSONObject("ugc_season");
         boolean multiP = pages != null && pages.length() > 1;
+        String myBvid = d.optString("bvid");
+        long myAid = d.optLong("aid");
 
         if (season != null) {
             // 合集：按分节列出，标注当前 UP 主合集名
@@ -274,6 +300,18 @@ public class BiliApi {
                         JSONObject arc = e.optJSONObject("arc");
                         item.put("dur", arc == null ? 0 : arc.optLong("duration"));
                         item.put("badge", "");
+                        // 链接点的是合集里的哪一集：bvid 对得上（或 aid 兜底）就标 cur，前端自动勾选
+                        boolean mine = (myBvid.length() > 0 && myBvid.equals(e.optString("bvid")))
+                                || (myAid > 0 && arc != null && arc.optLong("aid") == myAid);
+                        if (mine) {
+                            if (multiP && pPage > 1 && pPage <= pages.length()) {
+                                JSONObject pg = pages.getJSONObject(pPage - 1);
+                                item.put("cid", pg.optLong("cid"));
+                                item.put("dur", pg.optLong("duration"));
+                                item.put("title", e.optString("title") + " · P" + pPage);
+                            }
+                            item.put("cur", true);
+                        }
                         items.put(item);
                         count++;
                     }
@@ -286,6 +324,7 @@ public class BiliApi {
             }
             res.put("kind", "video");
         } else if (pages != null) {
+            int curPage = (pPage >= 1 && pPage <= pages.length()) ? pPage : 1;
             JSONArray items = new JSONArray();
             for (int i = 0; i < pages.length(); i++) {
                 JSONObject p = pages.getJSONObject(i);
@@ -297,6 +336,7 @@ public class BiliApi {
                 item.put("title", multiP ? ("P" + p.optInt("page") + " " + part) : d.optString("title"));
                 item.put("dur", p.optLong("duration"));
                 item.put("badge", "");
+                if (p.optInt("page") == curPage) item.put("cur", true);     // 链接指向的那一 P
                 items.put(item);
                 count++;
             }
@@ -328,6 +368,10 @@ public class BiliApi {
 
         JSONArray groups = new JSONArray();
         int count = 0;
+        long wantEp = -1;
+        if ("ep_id".equals(idKey)) {
+            try { wantEp = Long.parseLong(idVal); } catch (Exception ignored) {}
+        }
 
         JSONArray eps = d.optJSONArray("episodes");
         if (eps != null && eps.length() > 0) {
@@ -346,6 +390,7 @@ public class BiliApi {
                 item.put("title", t);
                 item.put("dur", e.optLong("duration") / 1000L);
                 item.put("badge", e.optString("badge"));
+                if (wantEp > 0 && e.optLong("id") == wantEp) item.put("cur", true);
                 items.put(item);
                 count++;
             }
@@ -373,6 +418,7 @@ public class BiliApi {
                     item.put("title", e.optString("title"));
                     item.put("dur", e.optLong("duration") / 1000L);
                     item.put("badge", e.optString("badge"));
+                    if (wantEp > 0 && e.optLong("id") == wantEp) item.put("cur", true);
                     items.put(item);
                     count++;
                 }
@@ -478,8 +524,10 @@ public class BiliApi {
             out.put("items", items);
         } catch (Exception e) {
             try {
+                String msg = e.getMessage() == null ? e.toString() : e.getMessage();
                 out.put("ok", false);
-                out.put("msg", e.getMessage() == null ? e.toString() : e.getMessage());
+                out.put("msg", msg);
+                AppLog.w("Qualities", "获取清晰度失败: " + msg);
             } catch (Exception ignored) {}
         }
         return out;
@@ -508,6 +556,8 @@ public class BiliApi {
             out.put("qn", qn);
             out.put("codec", "mp4");
             out.put("quality", qualityName(qn));
+            AppLog.i("Playurl", kind + " 请求 qn=" + qn + " -> 整段 mp4 qn=" + qn
+                    + " size=" + out.optLong("size"));
             return out;
         }
 
@@ -563,6 +613,9 @@ public class BiliApi {
         out.put("quality", qualityName(bestQn));
         out.put("width", best.optInt("width"));
         out.put("height", best.optInt("height"));
+        AppLog.i("Playurl", kind + " 请求 qn=" + qn + " -> 实际 qn=" + bestQn + " " + out.optString("codec")
+                + " " + out.optInt("width") + "x" + out.optInt("height")
+                + " vSize=" + out.optLong("videoSize") + " aSize=" + out.optLong("audioSize"));
         return out;
     }
 
@@ -672,9 +725,11 @@ public class BiliApi {
             out.put("source", src);
         } catch (Exception e) {
             try {
+                String msg = e.getMessage() == null ? e.toString() : e.getMessage();
                 out.put("ok", false);
                 out.put("qn", qn);
-                out.put("msg", e.getMessage() == null ? e.toString() : e.getMessage());
+                out.put("msg", msg);
+                AppLog.w("QualitySize", "体积估算失败 qn=" + qn + ": " + msg);
             } catch (Exception ignored) {}
         }
         return out;
@@ -714,8 +769,10 @@ public class BiliApi {
             out.put("url", d.optString("url"));
         } catch (Exception e) {
             try {
+                String msg = e.getMessage() == null ? e.toString() : e.getMessage();
                 out.put("ok", false);
-                out.put("msg", e.getMessage() == null ? e.toString() : e.getMessage());
+                out.put("msg", msg);
+                AppLog.w("QR", "获取二维码失败: " + msg);
             } catch (Exception ignored) {}
         }
         return out;
@@ -748,6 +805,7 @@ public class BiliApi {
             out.put("msg", d == null ? r.optString("message") : d.optString("message"));
 
             if (code == 0) {
+                AppLog.i("QR", "扫码确认成功，正在组装登录态");
                 java.util.LinkedHashMap<String, String> kv = new java.util.LinkedHashMap<>();
                 // 1) 先看响应里的 Set-Cookie
                 String[] need = {"SESSDATA", "bili_jct", "DedeUserID", "DedeUserID__ckMd5", "sid"};
@@ -794,9 +852,11 @@ public class BiliApi {
         } catch (Exception e) {
             if (c != null) c.disconnect();
             try {
+                String msg = e.getMessage() == null ? e.toString() : e.getMessage();
                 out.put("ok", false);
                 out.put("code", -1);
-                out.put("msg", e.getMessage() == null ? e.toString() : e.getMessage());
+                out.put("msg", msg);
+                AppLog.w("QR", "扫码状态查询失败: " + msg);
             } catch (Exception ignored) {}
         }
         return out;
@@ -813,11 +873,13 @@ public class BiliApi {
             out.put("uname", login ? d.optString("uname") : "");
             out.put("face", login ? d.optString("face") : "");
             out.put("vip", login && d.optInt("vipStatus") == 1);
+            AppLog.i("Nav", "账号校验：" + (login ? "已登录" : "未登录"));
         } catch (Exception e) {
             try {
                 out.put("isLogin", hasLogin());
                 out.put("uname", "");
                 out.put("err", String.valueOf(e.getMessage()));
+                AppLog.w("Nav", "账号校验异常: " + e.getMessage());
             } catch (Exception ignored) {}
         }
         return out;

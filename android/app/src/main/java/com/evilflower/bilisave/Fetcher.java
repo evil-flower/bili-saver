@@ -36,7 +36,9 @@ public class Fetcher {
             }
             long len = c.getContentLengthLong();
             if (code == 200 && len > 0) return len;
-        } catch (Exception ignored) {
+            AppLog.w("Fetch", "探测大小异常 host=" + AppLog.host(url) + " HTTP " + code);
+        } catch (Exception e) {
+            AppLog.w("Fetch", "探测大小失败 host=" + AppLog.host(url) + ": " + e.getMessage());
         } finally {
             if (c != null) c.disconnect();
         }
@@ -46,20 +48,25 @@ public class Fetcher {
     public static void download(String url, File dest, String referer, int threads,
                                 Progress pg, Cancel cc) throws IOException {
         long total = probe(url, referer);
+        String host = AppLog.host(url);
         if (total > 0 && threads > 1 && total > CHUNK) {
+            AppLog.i("Fetch", "开始下载 host=" + host + " size=" + total + " 分段×" + threads);
             downloadChunked(url, dest, referer, threads, total, pg, cc);
         } else {
+            AppLog.i("Fetch", "开始下载 host=" + host + " size=" + total + " 单线程");
             downloadSingle(url, dest, referer, pg, cc);
         }
     }
 
     static void downloadSingle(String url, File dest, String referer, Progress pg, Cancel cc)
             throws IOException {
+        long t0 = System.currentTimeMillis();
         File tmp = new File(dest.getAbsolutePath() + ".tmp");
         HttpURLConnection c = BiliApi.open(url, referer);
         int code = c.getResponseCode();
         if (code < 200 || code >= 300) {
             c.disconnect();
+            AppLog.w("Fetch", "单线程下载失败 host=" + AppLog.host(url) + " HTTP " + code);
             throw new IOException("HTTP " + code);
         }
         InputStream in = c.getInputStream();
@@ -88,6 +95,7 @@ public class Fetcher {
             //noinspection ResultOfMethodCallIgnored
             tmp.delete();
         }
+        AppLog.i("Fetch", "单线程下载完成 bytes=" + dest.length() + " 耗时=" + (System.currentTimeMillis() - t0) + "ms");
     }
 
     static void downloadChunked(String url, File dest, String referer, final int threads,
@@ -98,6 +106,8 @@ public class Fetcher {
         final File[] parts = new File[count];
         final boolean[] ok = new boolean[count];
         final IOException[] errs = new IOException[count];
+        final long t0 = System.currentTimeMillis();
+        final String host = AppLog.host(url);
 
         Thread[] ts = new Thread[count];
         for (int i = 0; i < count; i++) {
@@ -136,6 +146,8 @@ public class Fetcher {
                         throw new IOException("分片不完整 " + written + "/" + (end - start + 1));
                     } catch (Exception e) {
                         errs[idx] = new IOException(e.getMessage() == null ? e.toString() : e.getMessage());
+                        AppLog.w("Fetch", "分片 #" + idx + " 第 " + (attempt + 1) + " 次失败 host=" + host
+                                + ": " + errs[idx].getMessage());
                     } finally {
                         if (c != null) c.disconnect();
                     }
@@ -172,6 +184,8 @@ public class Fetcher {
             out.close();
             cleanParts(parts);
         }
+        AppLog.i("Fetch", "分段下载完成 chunks=" + count + " bytes=" + dest.length()
+                + " 耗时=" + (System.currentTimeMillis() - t0) + "ms");
     }
 
     static void cleanParts(File[] parts) {

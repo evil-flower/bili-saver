@@ -8,7 +8,7 @@
 
 做的事：
 1. 从 android/app/build.gradle 读 versionName / versionCode
-2. 调 gradle assembleDebug
+2. 调 gradle assembleRelease（用本地 keystore 签名）
 3. 把 APK 复制到 versions/ 和 桌面「bili-saver-版本存档」/
 4. 把新版本补进 版本说明.md 的表格（已存在就跳过）
 5. 同时刷新桌面上的「bili-saver.apk」（最新版，方便直接装）
@@ -43,7 +43,7 @@ def _find_jdk():
 
 
 JDK = _find_jdk()
-APK = os.path.join(ANDROID, "app", "build", "outputs", "apk", "debug", "app-debug.apk")
+APK = os.path.join(ANDROID, "app", "build", "outputs", "apk", "release", "app-release.apk")
 LOCAL_VER = os.path.join(ROOT, "versions")
 DESKTOP_VER = os.path.join(os.path.expanduser("~"), "Desktop", "bili-saver-版本存档")
 DESKTOP_LATEST = os.path.join(os.path.expanduser("~"), "Desktop", "bili-saver.apk")
@@ -74,8 +74,8 @@ def build():
     env = dict(os.environ)
     env["JAVA_HOME"] = JDK
     env["ANDROID_HOME"] = SDK
-    print(">>> gradle assembleDebug …")
-    r = subprocess.run(["cmd", "/c", GRADLE, ":app:assembleDebug", "--no-daemon"],
+    print(">>> gradle assembleRelease …")
+    r = subprocess.run(["cmd", "/c", GRADLE, ":app:assembleRelease", "--no-daemon"],
                        cwd=ANDROID, env=env, capture_output=True, text=True,
                        encoding="utf-8", errors="ignore")
     ok = "BUILD SUCCESSFUL" in (r.stdout or "")

@@ -3,7 +3,7 @@
 开源的安卓 B 站（哔哩哔哩）视频下载器：原生 APK，纯 Java + WebView 界面，**零 Gradle 第三方依赖**，
 音视频用系统 `MediaExtractor` + `MediaMuxer` 无损合并，不依赖 ffmpeg。
 
-当前版本 **1.0.0**（versionCode 1）
+当前版本 **1.1.0**（versionCode 8）
 
 > 非官方第三方工具，与哔哩哔哩（Bilibili）官方无任何关联。
 > 仅供个人学习与离线备份使用；请遵守平台用户协议与当地法律法规，不要传播下载内容，不得用于商业用途。
@@ -26,6 +26,8 @@
 - **弹幕**：可选随视频保存 `.xml`
 - **保存位置**：`/sdcard/Download/bili-saver/`（相册与文件管理器可见），完成后可直接播放 / 分享
 - **分享入口**：从 B 站 App「分享 → 其他 → bili-saver」可直接带入链接
+- **导出日志**：设置页最底部「日志与反馈」可导出最近 24 小时运行日志（自动打包 zip，存 `Download/bili-saver/logs/`）；
+  日志自动脱敏，不含 Cookie / SESSDATA / 账号昵称 / 视频标题与文件名，反馈 Issue 时直接附上即可
 - 下载过程持有 `PARTIAL_WAKE_LOCK`，息屏不断
 
 ## 登录
@@ -77,8 +79,8 @@
 
 ## 安装
 
-编译产物在 `android/app/build/outputs/apk/debug/app-debug.apk`，
-`adb install -r` 安装或传到手机点安装（debug 签名，非应用商店分发用途）。
+Releases 里的 APK 为 release 构建、由项目自有证书签名：`adb install -r` 或传到手机点安装。
+首次从旧调试版切换过来时签名不同，需先卸载旧版再装。
 
 ## 构建
 
@@ -88,10 +90,34 @@
 cd android
 export JAVA_HOME=/path/to/jdk-21
 export ANDROID_HOME=/path/to/android-sdk
-gradle :app:assembleDebug --no-daemon
+gradle :app:assembleRelease --no-daemon
 ```
 
+产物：`android/app/build/outputs/apk/release/app-release.apk`
+
 > `local.properties` 的 `sdk.dir` 是机器相关路径，已被 `.gitignore` 排除；本地首次构建时添上即可，Android Studio 会自动生成。
+
+### 签名配置
+
+正式包用自有 keystore 签名，签名材料不入库：
+
+1. 生成密钥（一次即可，妥善备份）：
+   ```bash
+   keytool -genkeypair -v -keystore bili-saver-release.jks -storetype PKCS12 \
+     -alias bilisave -keyalg RSA -keysize 2048 -validity 10000 \
+     -dname "CN=your-name, O=bili-saver, C=CN"
+   ```
+2. 将配置文件保存在仓库外。默认读取 `%LOCALAPPDATA%\bili-saver\keystore.properties`；
+   也可通过环境变量 `BILI_SAVER_SIGNING_PROPERTIES` 指定其他外部路径。在该文件中填写：
+   ```properties
+   storeFile=C:/path/to/bili-saver-release.jks
+   storePassword=你的keystore密码
+   keyAlias=bilisave
+   keyPassword=你的密钥密码
+   ```
+3. `*.jks` / `*.keystore` / `keystore.properties` 均已在 `.gitignore` 中排除，**不要提交**；
+   缺少有效配置或 keystore 时，release 构建会失败，不会回退为 debug 签名。
+4. 校验签名：`apksigner verify --print-certs app-release.apk`
 
 ## 工程结构
 
@@ -104,6 +130,7 @@ android/                       正式版（applicationId: com.evilflower.bilisav
     │   ├── BiliApi.java           接口：view / pgc season / playurl / 清晰度 / 体积估算 / 弹幕 / 账号
     │   ├── Fetcher.java           多线程 Range 分段下载 + 分片拼接
     │   ├── Muxer.java             MediaExtractor + MediaMuxer 音视频合并
+    │   ├── AppLog.java            本地运行日志（脱敏）+ 导出最近一天日志 zip
     │   └── DownloadManager.java   任务队列、并发、进度、持久化、导出到系统下载目录
     ├── assets/
     │   ├── index.html             全部 UI（单页应用，含浏览器预览 mock）
@@ -133,7 +160,7 @@ LICENSE                        MIT
 python release.py
 ```
 
-自动完成：读版本号 → 编译 → APK 归档到 `versions/` 与桌面 `bili-saver-版本存档/` →
+自动完成：读版本号 → `assembleRelease`（用本地 keystore 签名）→ APK 归档到 `versions/` 与桌面 `bili-saver-版本存档/` →
 更新存档里的 `版本说明.md` → 刷新桌面 `bili-saver.apk` → git 提交并打 `v{版本号}` 标签。
 
 发版只需改两处：
@@ -148,16 +175,23 @@ python release.py
 改动先出**内部开发版**给人验收，验收通过后才并入正式版本号：
 
 ```bash
-python dev.py                  # 构建内部开发版 dev.N（新一轮从 1 起，同轮内递增）
-python dev.py --new            # 强制开新一轮：dev.1
+python dev.py                  # 构建下一个内部开发版 dev.0.N（0.1 起单调递增）
+python dev.py --dry-run        # 只看将写入的号，不构建
 python dev.py --promote 1.1.0  # 验收通过：写入正式版号并执行 release.py 归档 / 打 tag
 ```
 
-- 开发版 `versionName` 为 `dev.N`（界面显示「开发版 #N」），**不是** SemVer 版本号：
+- 开发版 `versionName` 为 `dev.0.N`（界面显示「开发版 0.N」），**不是** SemVer 版本号：
   不写更新日志、不打 tag、不进正式存档、不改 README 的版本号
 - 包名不变，`adb install -r` 可直接覆盖已装版本并保留数据
 - `versionCode` 与正式版共用同一条递增序列，每构建一次 +1；转正时取下一个号
 - 验收通过后按兼容性判定正式版本号：新增功能 → MINOR，修缺陷 → PATCH，破坏性变更 → MAJOR
+
+## 反馈与诊断日志
+
+- 遇到解析失败、下载异常或界面问题：设置页最底部「日志与反馈」→ **导出最近一天的日志（ZIP）**
+- 只导出最近 24 小时的应用运行日志 + 应用版本 / 设备型号 / 系统版本，打包到 `Download/bili-saver/logs/bili-saver-logs-YYYYMMDD-HHMMSS.zip`
+- 导出前会再次自动脱敏：链接查询参数、Cookie / SESSDATA / token 等键值、长令牌串、账号昵称与头像都不会出现在日志里
+- 到 GitHub Issues 选择「🐛 缺陷反馈」，把 zip 直接拖进「诊断日志」一栏即可
 
 ## 已知限制
 
@@ -165,19 +199,19 @@ python dev.py --promote 1.1.0  # 验收通过：写入正式版号并执行 rele
 - 音频统一取 `dash.audio` 里码率最高的一条，杜比全景声 / Hi-Res 未单独适配
 - 不支持互动视频、直播、付费课程
 - 未登录只能 480P，1080P 需要登录，更高档位需要大会员
-- debug 签名，非应用商店分发用途
+- 自签名 release 构建（非应用商店分发）
 
 ## 开源协议
 
 - 本项目以 **MIT** 协议开源，全文见 [`LICENSE`](LICENSE)。
 - 内置 `qrcode.min.js` 来自 [qrcodejs](https://github.com/davidshimjs/qrcodejs)（MIT），仅用于本地渲染登录二维码。
-- 第三方许可证声明见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
 - `compose/` 分支使用 AndroidX / Jetpack Compose、[Cloudy](https://github.com/skydoves/Cloudy)（Apache-2.0）等第三方库，各遵循其原协议。
 
 ## 声明
 
 - 本项目为非官方第三方工具，与哔哩哔哩（Bilibili）官方无任何关联。
 - 仅供个人学习与备份使用，请勿传播下载内容，不得用于商业用途；视频版权归原作者与平台所有。
+- 本软件仅提供下载工具，不存储、不传播任何视频；所有下载内容请在 24 小时内删除，长期观看请前往官方渠道。
 - 请遵守平台用户协议与当地法律法规，因使用本软件产生的一切后果由使用者自行承担。
 
 应用内「设置 → 关于」有同样的声明页面与开源地址。

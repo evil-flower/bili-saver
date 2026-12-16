@@ -43,6 +43,8 @@ public class LoginActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        AppLog.init(getApplicationContext());
+        AppLog.i("Login", "打开一键登录页");
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -112,6 +114,7 @@ public class LoginActivity extends Activity {
         web.setWebViewClient(new WebViewClient() {
             @Override
             public void onPageFinished(WebView v, String url) {
+                AppLog.i("Login", "登录页加载完成");
                 checkCookie();
             }
         });
@@ -136,6 +139,7 @@ public class LoginActivity extends Activity {
 
         finished = true;
         handler.removeCallbacks(poll);
+        AppLog.i("Login", "捕获到登录 Cookie，开始校验账号");
 
         StringBuilder sb = new StringBuilder();
         for (String k : new String[]{"SESSDATA", "bili_jct", "DedeUserID", "DedeUserID__ckMd5", "sid"}) {
@@ -155,6 +159,7 @@ public class LoginActivity extends Activity {
             boolean ok = nav.optBoolean("isLogin", false);
             boolean netErr = nav.has("err");
             if (!ok && !netErr) {
+                AppLog.w("Login", "登录校验未生效，等待重试");
                 finished = false;
                 BiliApi.cookie = "";
                 runOnUiThread(() -> {
@@ -163,6 +168,8 @@ public class LoginActivity extends Activity {
                 });
                 return;
             }
+            if (netErr) AppLog.w("Login", "登录校验网络异常: " + nav.optString("err"));
+            AppLog.i("Login", "登录校验通过");
             String uname = nav.optString("uname");
             String face = nav.optString("face");
             DownloadManager dm = DownloadManager.get(LoginActivity.this);

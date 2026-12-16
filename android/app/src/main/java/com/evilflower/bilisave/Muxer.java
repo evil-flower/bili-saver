@@ -92,8 +92,12 @@ public class Muxer {
                 }
             }
             mux.stop();
-            return new File(outPath).length() > 0;
+            boolean ok = new File(outPath).length() > 0;
+            if (ok) AppLog.i("Muxer", "合并完成 bytes=" + new File(outPath).length());
+            else AppLog.w("Muxer", "合并输出为空");
+            return ok;
         } catch (Throwable t) {
+            AppLog.e("Muxer", "合并失败: " + t, t);
             try {
                 if (mux != null) mux.stop();
             } catch (Exception ignored) {}

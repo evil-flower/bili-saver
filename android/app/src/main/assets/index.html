@@ -108,6 +108,11 @@
   .btn.danger{color:var(--red)}
 
   .hint{font-size:12px;color:var(--sub);line-height:1.7;margin-top:8px}
+  .logres{margin-top:10px;padding:10px 12px;border-radius:10px;font-size:12px;line-height:1.7;
+          background:rgba(42,200,100,.08);border:1px solid rgba(42,200,100,.25);color:#218A4C;
+          word-break:break-all;user-select:text}
+  .logres.err{background:rgba(245,68,91,.07);border-color:rgba(245,68,91,.25);color:var(--red)}
+  #logCard a{color:var(--pink);font-weight:600}
 
   /* 视频信息 */
   .info{display:flex;gap:12px}
@@ -386,6 +391,23 @@
   .hname{font-size:17px;font-weight:600}
   .hver{font-size:12px;color:var(--sub);margin-top:5px}
   .hdesc{font-size:12px;color:#61666D;margin-top:10px;line-height:1.65}
+  /* 关于页首卡底部：左开发者 / 右 GitHub */
+  .hero-links{
+    display:flex;align-items:stretch;margin-top:16px;
+    border-top:1px solid rgba(24,25,28,.06)
+  }
+  .hlink{
+    flex:1;display:flex;align-items:center;justify-content:center;gap:7px;
+    padding:14px 4px 2px;border:0;background:transparent;color:#61666D;
+    font-size:13px;font-weight:600;font-family:inherit;line-height:1;cursor:pointer;
+    -webkit-tap-highlight-color:transparent;border-radius:12px;
+    transition:transform .18s var(--spring),color .18s var(--ease-out),background .18s var(--ease-out)
+  }
+  .hlink:active{transform:scale(.94);background:rgba(24,25,28,.04);color:var(--text)}
+  .hlink .hav{width:22px;height:22px;border-radius:50%;object-fit:cover;flex:0 0 auto;
+              box-shadow:0 0 0 1px rgba(24,25,28,.08)}
+  .hero .hlink svg{display:block;margin:0;flex:0 0 auto;width:17px;height:17px}
+  .hdiv{width:1px;align-self:center;height:16px;background:rgba(24,25,28,.08);margin-top:12px}
   .legal p{margin:0 0 11px;font-size:13px;line-height:1.85;color:#3D3F43}
   .legal p:last-child{margin-bottom:0}
   .legal b{font-weight:600;color:var(--text)}
@@ -588,6 +610,22 @@
       <div class="chev">›</div>
     </div>
   </div>
+
+  <div class="card" id="logCard">
+    <h3>日志与反馈 <span class="tip">排障用</span></h3>
+    <div class="hint" style="margin-top:0">
+      遇到解析失败、下载异常或界面问题时，导出最近 <b>24 小时</b> 的应用运行日志（自动打包为 zip），附在 GitHub Issue 里帮助定位。
+    </div>
+    <div class="hint">
+      <b>隐私声明</b>：导出内容<b>不含</b> Cookie / SESSDATA / 登录凭据、账号昵称与头像、视频标题与文件名、接口链接参数；日志写入与导出前均自动脱敏，仅包含应用版本、设备型号、系统版本与运行日志。
+    </div>
+    <button class="btn primary" id="btnExportLog" style="width:100%;margin-top:12px">导出最近一天的日志（ZIP）</button>
+    <div class="logres" id="logResult" style="display:none"></div>
+    <div class="hint">
+      导出位置：<b>Download/bili-saver/logs/</b><br>
+      反馈入口：<a href="javascript:void(0)" id="btnFeedback">GitHub Issues</a>（选「🐛 缺陷反馈」，把 zip 拖进「诊断日志」一栏）
+    </div>
+  </div>
   <div style="height:10px"></div>
 </div>
 
@@ -616,6 +654,17 @@
       <div class="hname">bili-saver</div>
       <div class="hver" id="aboutVer">v1.6</div>
       <div class="hdesc">独立开源安卓 B 站下载器 · 非官方</div>
+      <div class="hero-links">
+        <button class="hlink" onclick="openDev()" aria-label="开发者 GitHub">
+          <img class="hav" src="gh-avatar.png" alt="">
+          <span>evil-flower</span>
+        </button>
+        <i class="hdiv"></i>
+        <button class="hlink" onclick="openRepo()" aria-label="项目 GitHub">
+          <svg viewBox="0 0 16 16" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+          <span>GitHub</span>
+        </button>
+      </div>
     </div>
 
     <div class="card">
@@ -624,6 +673,7 @@
         <p>bili-saver 是一款独立开发的开源安卓应用，用于解析并下载哔哩哔哩平台的公开视频，方便个人离线观看与备份。</p>
         <p>本软件与哔哩哔哩（Bilibili）官方无任何关联，属于第三方非官方工具。</p>
         <p class="warn">请遵守平台用户协议与相关法律法规，仅供个人学习与备份使用，请勿传播下载内容，不得用于任何商业用途；视频版权归原作者与平台所有。</p>
+        <p>本软件仅提供下载工具，不存储、不传播任何视频；<b>所有下载内容请在 24 小时内删除</b>，长期观看请前往官方渠道。</p>
         <p>本项目以 <b>MIT</b> 协议开源；内置的 qrcode.min.js 来自 qrcodejs（MIT），仅用于本地渲染登录二维码。</p>
         <p>开源地址：<a href="javascript:void(0)" onclick="openRepo()">https://github.com/evil-flower/bili-saver</a></p>
       </div>
@@ -761,7 +811,16 @@ if (typeof Native === 'undefined') {
       },
       saveConfig: function () {}, cancel: function () {}, retry: function () {},
       remove: function () {}, clearDone: function () {}, open: function () {}, share: function () {},
-      toast: function (m) { toast(m); }, finish: function () {}, qualityList: function () { return '[]'; }
+      toast: function (m) { toast(m); }, finish: function () {}, qualityList: function () { return '[]'; },
+      exportLogs: function (id) {
+        setTimeout(function () {
+          window.__cb(id, JSON.stringify({
+            ok: true, name: 'bili-saver-logs-20261216-231500.zip',
+            path: '/Download/bili-saver/logs/bili-saver-logs-20261216-231500.zip',
+            bytes: 8132, lines: 42
+          }));
+        }, 250);
+      }
     };
   })();
 }
@@ -1400,11 +1459,15 @@ async function doParse() {
   S.qnList = null;
   S.sizes = {};
   S.resultAnim = true;
-  // 只有一条时默认选上，省一次点击
-  if (r.count === 1 && r.groups.length && r.groups[0].items.length === 1) {
-    var only = r.groups[0].items[0];
-    S.sel[itemKey(only)] = only;
+  // 链接指向的那一集自动勾上（合集里的某个视频 / 多P 的第 p 集 / 番剧的某集）；只有一条时也默认选上
+  var auto = [];
+  r.groups.forEach(function (g) {
+    g.items.forEach(function (it) { if (it.cur) auto.push(it); });
+  });
+  if (!auto.length && r.count === 1 && r.groups.length && r.groups[0].items.length === 1) {
+    auto = [r.groups[0].items[0]];
   }
+  auto.forEach(function (it) { S.sel[itemKey(it)] = it; });
   renderResult();
   probeQualities();
 }
@@ -1839,6 +1902,15 @@ var LIMIT = { threads: [1, 16], maxTask: [1, 4] };
 /* 更新日志：新版本往下加一条，v 必须和 build.gradle 的 versionName 一致（首页/日志里的"当前"靠它对齐） */
 var CHANGELOG = [
   {
+    v: '1.1.0', d: '2026-12-16', items: [
+      '修复：解析多 P、UP 主合集、番剧 / 影视链接时，自动勾选链接所指的那一集（?p=N 定位对应 P，合集按视频匹配，番剧按 ep 匹配）',
+      '新增：设置页最底部「日志与反馈」——一键导出最近 24 小时运行日志并自动打包为 zip（保存到 Download/bili-saver/logs/）',
+      '日志自动脱敏：不含 Cookie / SESSDATA / 登录凭据、账号昵称与头像、视频标题与文件名、接口链接参数；仅含应用版本、设备型号、系统版本与运行日志',
+      '新增：关于页首卡底部开发者与 GitHub 入口（左侧开发者头像与名称 → GitHub 主页，右侧 GitHub 图标与文字 → 项目仓库）',
+      '开源仓库：新增 Issue / Discussion 模板与仓库简介、Topics 配置，缺陷反馈模板可直接附上导出的诊断日志 zip'
+    ]
+  },
+  {
     v: '1.0.0', d: '2026-12-16', items: [
       '首个正式版本：B 站视频解析、下载、合并与管理的完整流程',
       '解析：支持 BV / av / ep / ss / b23.tv 短链，直接粘贴带中文的分享文案也能自动提取链接',
@@ -1858,10 +1930,10 @@ var CHANGELOG = [
   }
 ];
 
-/* 正式版显示 vX.Y.Z；内部开发版（dev.N）显示「开发版 #N」 */
+/* 正式版显示 vX.Y.Z；内部开发版（dev.0.N）显示「开发版 0.N」 */
 function fmtVer(v) {
-  var m = /^dev\.(\d+)$/.exec(v || '');
-  return m ? ('开发版 #' + m[1]) : ('v' + v);
+  var m = /^dev\.(\d+\.\d+)$/.exec(v || '');
+  return m ? ('开发版 ' + m[1]) : ('v' + v);
 }
 
 function renderLog() {
@@ -1975,6 +2047,39 @@ function closeAbout() {
 
 function openRepo() {
   if (Native.openUrl) Native.openUrl('https://github.com/evil-flower/bili-saver');
+}
+
+/* ---------------- 导出日志 / 反馈 ---------------- */
+$('#btnExportLog').addEventListener('click', async function () {
+  var btn = this, resEl = $('#logResult');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  var old = btn.textContent;
+  btn.textContent = '正在打包…';
+  var res = await call('exportLogs');
+  btn.disabled = false;
+  btn.textContent = old;
+  if (!res || !res.ok) {
+    resEl.className = 'logres err';
+    resEl.textContent = '导出失败：' + ((res && res.msg) || '未知错误');
+    resEl.style.display = 'block';
+    toast('日志导出失败');
+    return;
+  }
+  resEl.className = 'logres';
+  var dir = String(res.path || '').replace(/[^/\\]+$/, '');
+  resEl.innerHTML = '已导出：<b>' + esc(res.name) + '</b><br>'
+    + '位置：' + esc(dir) + '<br>'
+    + '大小：' + esc(size(res.bytes)) + ' · ' + (res.lines || 0) + ' 行日志';
+  resEl.style.display = 'block';
+  toast('日志已导出');
+});
+
+$('#btnFeedback').addEventListener('click', function () {
+  if (Native.openUrl) Native.openUrl('https://github.com/evil-flower/bili-saver/issues/new?template=bug_report.yml');
+});
+function openDev() {
+  if (Native.openUrl) Native.openUrl('https://github.com/evil-flower');
 }
 
 /* ---------------- 扫码登录 ---------------- */
