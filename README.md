@@ -116,7 +116,7 @@ compose/                       实验分支（applicationId: com.evilflower.bili
 
 release.py                     本地发版脚本
 CHANGELOG.md                   更新日志（与 App 内一致）
-LICENSE                        GPL-3.0
+LICENSE                        MIT
 ```
 
 ## 接口与网络
@@ -169,8 +169,9 @@ python dev.py --promote 1.1.0  # 验收通过：写入正式版号并执行 rele
 
 ## 开源协议
 
-- 本项目以 **GPL-3.0** 开源，全文见 [`LICENSE`](LICENSE)。
+- 本项目以 **MIT** 协议开源，全文见 [`LICENSE`](LICENSE)。
 - 内置 `qrcode.min.js` 来自 [qrcodejs](https://github.com/davidshimjs/qrcodejs)（MIT），仅用于本地渲染登录二维码。
+- 第三方许可证声明见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
 - `compose/` 分支使用 AndroidX / Jetpack Compose、[Cloudy](https://github.com/skydoves/Cloudy)（Apache-2.0）等第三方库，各遵循其原协议。
 
 ## 声明
