@@ -1,0 +1,28 @@
+title: ""
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        🙏 使用/构建/登录/下载遇到疑问可以先在这里问。请写清版本号、设备、操作步骤；
+        **不要贴 Cookie、SESSDATA、token 或含个人信息的链接**。
+  - type: markdown
+    attributes:
+      value: |
+        ### 环境
+  - type: input
+    id: version
+    attributes:
+      label: 应用版本（设置 → 关于）
+      placeholder: 例如 1.0.0 (1)
+  - type: input
+    id: device
+    attributes:
+      label: 设备与系统
+      placeholder: 例如 手机型号 / Android 14，或模拟器
+  - type: textarea
+    id: question
+    attributes:
+      label: 问题描述
+    validations:
+      required: true

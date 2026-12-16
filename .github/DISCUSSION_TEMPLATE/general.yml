@@ -1,0 +1,14 @@
+title: ""
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        💬 交流使用体验、想法或晒下载成果。提问前建议先看 README 和已有 Issues。
+        不要贴 Cookie / SESSDATA 等隐私信息。
+  - type: textarea
+    id: content
+    attributes:
+      label: 内容
+    validations:
+      required: true

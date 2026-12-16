@@ -1,0 +1,62 @@
+name: 🐛 缺陷反馈
+description: 解析失败、清晰度不对、下载/合并出错、界面异常等
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提交前请先看 README 的「已知限制」。反馈时**不要贴 Cookie / SESSDATA / 含个人信息的链接**。
+  - type: input
+    id: app-version
+    attributes:
+      label: 应用版本
+      description: 设置 → 关于 里显示的版本号与构建号
+      placeholder: 例如 1.0.0 (1)
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: 设备与系统
+      description: 手机型号或模拟器名称 + Android 版本
+      placeholder: 例如 Redmi Note 12 / Android 14
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 问题分类
+      options:
+        - 解析（链接 / 合集 / 番剧）
+        - 清晰度 / 体积预览
+        - 下载进度 / 速度
+        - 合并 / 保存结果
+        - 登录 / 账号
+        - 界面 / 交互
+        - 其他
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: 现象描述
+      description: 你做了什么、期望什么、实际发生了什么
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 粘贴链接 …
+        2. 选择清晰度 …
+        3. 点击开始下载 …
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 截图 / 日志（可选）
+      description: 截图或 logcat；记得打码 Cookie、链接里可能带的个人信息
+    validations:
+      required: false
