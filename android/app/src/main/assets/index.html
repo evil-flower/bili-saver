@@ -211,7 +211,31 @@
   .bar.done i{background:var(--green)}
   .bar.error i{background:var(--red)}
   .task .row2{display:flex;justify-content:space-between;font-size:11px;color:var(--sub)}
-  .task .acts{display:flex;gap:8px;justify-content:flex-end;margin-top:10px}
+  .task .acts{display:flex;gap:8px;justify-content:flex-end;margin-top:10px;flex-wrap:wrap}
+
+  /* 同一视频的多个分P合并卡片：点击头部展开/收起（高度由 JS 过渡驱动，衔接自然） */
+  .tgroup-head{cursor:pointer;-webkit-tap-highlight-color:transparent}
+  .tgroup-head .gline{display:flex;justify-content:space-between;align-items:center;
+    margin-top:8px;font-size:12px;color:var(--sub);line-height:1.5}
+  .tgroup-head .gmeta{flex:1;min-width:0}
+  .gtag{flex:0 0 auto;margin-left:8px;font-size:10px;line-height:1;padding:4px 7px;border-radius:6px;
+    background:#F1F2F4;color:#61666D;font-weight:500;letter-spacing:.2px;
+    transition:opacity .18s var(--ease-out)}
+  .tgroup.open .gtag{opacity:0;visibility:hidden}
+  .gchev{flex:0 0 auto;width:8px;height:8px;margin:0 4px 3px 10px;
+    border-right:1.7px solid #B8BBC2;border-bottom:1.7px solid #B8BBC2;
+    transform:rotate(45deg);
+    transition:transform .32s var(--spring),border-color .2s var(--ease-out)}
+  .tgroup.open .gchev{transform:rotate(-135deg) translate(-1px,-1px);border-color:var(--pink)}
+  .tgroup-head .bar{margin:10px 0 0}
+  .tgroup-body{overflow:hidden;height:0;opacity:0;will-change:height;
+    transition:height .36s cubic-bezier(.22,.9,.24,1),opacity .26s var(--ease-out)}
+  .tgroup.open .tgroup-body{opacity:1}
+  .tgroup-inner{padding-top:2px}
+  .gitem{margin-top:12px;padding-top:12px;border-top:1px solid #F1F2F4}
+  .gitem .name{font-size:13.5px}
+  .gitem .acts .btn.sm{padding:7px 10px;font-size:12px}
+  .gitem .row2 span:last-child{max-width:46%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .empty{text-align:center;color:var(--sub);font-size:13px;padding:60px 20px;line-height:2}
   .empty .ico{font-size:40px;opacity:.35;display:block;margin-bottom:10px}
 
@@ -457,8 +481,10 @@
   .overlay.center{align-items:center;justify-content:center;padding:24px}
   .qrsheet{background:#fff;border-radius:18px;padding:22px 20px 18px;width:100%;max-width:330px;
            text-align:center}
-  #qrOverlay.on .qrsheet{animation:popIn .34s var(--springy) both}
-  #qrOverlay.closing .qrsheet{animation:popOut .2s var(--ease-io) both}
+  #qrOverlay.on .qrsheet,#confirmOverlay.on .qrsheet{animation:popIn .34s var(--springy) both}
+  #qrOverlay.closing .qrsheet,#confirmOverlay.closing .qrsheet{animation:popOut .2s var(--ease-io) both}
+  .qrsheet.confirm{max-width:300px;padding:22px 20px 18px}
+  .cf-title{font-size:16px;font-weight:600;color:var(--text)}
   @keyframes popIn{from{opacity:0;transform:scale(.88) translateY(12px)}to{opacity:1;transform:none}}
   @keyframes popOut{from{opacity:1;transform:none}to{opacity:0;transform:scale(.94)}}
   @keyframes pop{from{transform:scale(.94);opacity:.4}to{transform:scale(1);opacity:1}}
@@ -542,10 +568,6 @@
     <div class="frow">
       <div class="lab">保存到系统「下载」目录<small>Download/bili-saver，相册和文件管理器可见</small></div>
       <div class="switch on" data-k="autoSave"><i></i></div>
-    </div>
-    <div class="frow">
-      <div class="lab">同时下载弹幕<small>保存为 xml 文件</small></div>
-      <div class="switch" data-k="danmaku"><i></i></div>
     </div>
   </div>
 
@@ -720,6 +742,17 @@
   </div>
 </div>
 
+<div class="overlay center" id="confirmOverlay">
+  <div class="qrsheet confirm">
+    <div class="cf-title" id="confirmTitle">确认操作？</div>
+    <div class="hint" id="confirmDesc" style="text-align:center;margin-top:8px"></div>
+    <div style="display:flex;gap:10px;margin-top:18px">
+      <button class="btn sm" id="confirmCancel" style="flex:1">取消</button>
+      <button class="btn sm" id="confirmOk" style="flex:1"></button>
+    </div>
+  </div>
+</div>
+
 <script src="qrcode.min.js"></script>
 <script>
 /* ============================================================
@@ -811,6 +844,9 @@ if (typeof Native === 'undefined') {
       },
       saveConfig: function () {}, cancel: function () {}, retry: function () {},
       remove: function () {}, clearDone: function () {}, open: function () {}, share: function () {},
+      deleteTask: function (id, taskId) {
+        setTimeout(function () { window.__cb(id, '{"ok":true,"deleted":1,"failed":0}'); }, 150);
+      },
       toast: function (m) { toast(m); }, finish: function () {}, qualityList: function () { return '[]'; },
       exportLogs: function (id) {
         setTimeout(function () {
@@ -1422,6 +1458,7 @@ window.__back = function () {
   if ($('#aboutPage').classList.contains('on')) { closeAbout(); return; }
   if ($('#overlay').classList.contains('on')) { closeOverlay($('#overlay')); return; }
   if ($('#qrOverlay').classList.contains('on')) { closeOverlay($('#qrOverlay')); qrStop(); return; }
+  if ($('#confirmOverlay').classList.contains('on')) { closeConfirm(); return; }
   if (S.tab !== 'parse') { go('parse'); return; }
   Native.finish();
 };
@@ -1543,7 +1580,8 @@ function normSize(res, reqQn) {
     return { ok: false, need: S.cfg.isLogin ? 'member' : 'login' };
   }
   return {
-    ok: true, qn: res.qn, bytes: res.bytes || 0, abytes: res.abytes || 0,
+    ok: true, qn: res.qn, bytes: res.bytes || 0,
+    abytes: (res.abytes != null ? res.abytes : (res.aBytes || 0)),
     vbps: res.vbps || 0, abps: res.abps || 0, dur: res.dur || 0, source: res.source
   };
 }
@@ -1645,10 +1683,13 @@ function renderResult() {
   });
   html += '</div></div>';
 
-  // 仅音频
+  // 仅音频 / 同时下载弹幕（设置页的弹幕开关已移到此处）
   html += '<div class="frow" style="margin-top:8px;padding:10px 0">'
     + '<div class="lab" style="font-size:13px">仅下载音频（m4a）</div>'
-    + '<div class="switch" id="swAudio"><i></i></div></div>';
+    + '<div class="switch' + (S.audioOnly ? ' on' : '') + '" id="swAudio"><i></i></div></div>';
+  html += '<div class="frow" style="padding:10px 0;border-bottom:0">'
+    + '<div class="lab" style="font-size:13px">同时下载弹幕<small>保存为 xml 文件</small></div>'
+    + '<div class="switch' + (S.cfg.danmaku ? ' on' : '') + '" id="swDanmaku"><i></i></div></div>';
   html += '</div>';
 
   // 分组
@@ -1698,6 +1739,11 @@ function renderResult() {
     S.audioOnly = !S.audioOnly;
     this.classList.toggle('on', S.audioOnly);
     updateChips();                       // 只下音频时，体积按音轨估
+  });
+  $('#swDanmaku').addEventListener('click', function () {
+    S.cfg.danmaku = !S.cfg.danmaku;
+    this.classList.toggle('on', !!S.cfg.danmaku);
+    syncCfg();
   });
   updateChips();
 }
@@ -1805,6 +1851,113 @@ $('#segFilter').addEventListener('click', function (e) {
 
 var _tasksSig = '';
 
+function taskDetailHtml(t) {
+  if (t.status === 'download') {
+    return size(t.done) + ' / ' + size(t.total) + ' · ' + size(t.speed) + '/s';
+  }
+  if (t.status === 'merge') return '正在合并音视频…';
+  if (t.status === 'done') {
+    return (t.quality ? esc(t.quality) + ' · ' : '') + size(t.total > 0 ? t.total : t.done)
+      + (t.note ? ' · ' + esc(t.note) : '');
+  }
+  if (t.status === 'error') return esc(t.error || '失败');
+  if (t.status === 'cancel') return '已取消';
+  return '等待中…';
+}
+
+function taskActsHtml(t) {
+  var id = esc(t.id);
+  var h = '';
+  if (t.status === 'download' || t.status === 'merge' || t.status === 'wait' || t.status === 'parse') {
+    h += '<button class="btn sm danger" data-act="cancel" data-id="' + id + '">取消</button>';
+  } else if (t.status === 'error' || t.status === 'cancel') {
+    h += '<button class="btn sm danger" data-act="remove" data-id="' + id + '">删除</button>';
+    h += '<button class="btn sm" data-act="retry" data-id="' + id + '">重试</button>';
+  } else if (t.status === 'done') {
+    h += '<button class="btn sm" data-act="remove" data-id="' + id + '">移出列表</button>';
+    h += '<button class="btn sm" data-act="share" data-id="' + id + '">分享</button>';
+    h += '<button class="btn sm danger" data-act="delete" data-id="' + id + '">删除</button>';
+    h += '<button class="btn sm primary" data-act="open" data-id="' + id + '">播放</button>';
+  }
+  return h;
+}
+
+function taskCoreHtml(t, headName) {
+  var pct = Math.max(0, Math.min(100, t.progress || 0));
+  var cls = t.status === 'done' ? 'done' : (t.status === 'error' || t.status === 'cancel') ? 'error' : '';
+  var h = '<div class="row1"><div class="name">' + esc(headName == null ? t.name : headName) + '</div>'
+    + '<div class="st ' + esc(t.status) + '">' + esc(t.statusText) + '</div></div>';
+  h += '<div class="bar ' + cls + '"><i style="width:' + (t.status === 'done' ? 100 : pct) + '%"></i></div>';
+  h += '<div class="row2"><span>' + taskDetailHtml(t) + '</span><span>'
+    + (t.path ? esc(String(t.path).split('/').pop()) : '') + '</span></div>';
+  h += '<div class="acts">' + taskActsHtml(t) + '</div>';
+  return h;
+}
+
+function groupTitle(t) {
+  var sub = t.sub == null ? '' : String(t.sub).trim();
+  if (sub) return sub;
+  return String(t.name || '').replace(/\s*P\d+[\s\S]*$/, '').trim() || String(t.name || '视频');
+}
+
+function partLabel(t, title) {
+  var n = String(t.name || '');
+  if (title && n.indexOf(title) === 0) {
+    var r = n.slice(title.length).replace(/^[\s\-·]+/, '');
+    if (r) return r;
+  }
+  return n || '分P';
+}
+
+function groupSummary(ts) {
+  var active = 0, err = 0, cancel = 0, doneCount = 0, total = 0, done = 0, allDone = true;
+  ts.forEach(function (t) {
+    var st = t.status;
+    if (st === 'download' || st === 'merge' || st === 'wait' || st === 'parse') active++;
+    else if (st === 'error') err++;
+    else if (st === 'cancel') cancel++;
+    else if (st === 'done') doneCount++;
+    if (st !== 'done') allDone = false;
+    total += Math.max(0, (st === 'done' && !(t.total > 0)) ? (t.done || 0) : (t.total || 0));
+    done += Math.max(0, st === 'done' ? (t.total || t.done || 0) : (t.done || 0));
+  });
+  var cls = 'wait', text = '进行中';
+  if (active > 0) { cls = 'download'; text = '下载中'; }
+  else if (allDone) { cls = 'done'; text = '已完成'; }
+  else if (err > 0) { cls = 'error'; text = doneCount > 0 ? '部分失败' : '失败'; }
+  else if (cancel > 0 && cancel === ts.length) { cls = 'cancel'; text = '已取消'; }
+  var meta = ts.length + ' 个分P';
+  if (active > 0) {
+    var pct = total > 0 ? Math.round(Math.min(100, done * 100 / total)) : 0;
+    meta += ' · 总进度 ' + pct + '%';
+    return { cls: cls, text: text, meta: meta, pct: pct };
+  }
+  if (total > 0) meta += ' · 共 ' + size(total);
+  return { cls: cls, text: text, meta: meta, pct: -1 };
+}
+
+function groupCardHtml(ts, key, isNewAny) {
+  var open = !!(S.expandedGroups && S.expandedGroups[key]);
+  var sum = groupSummary(ts);
+  var title = groupTitle(ts[0]);
+  var h = '<div class="card task tgroup' + (open ? ' open' : '') + (isNewAny ? ' anim' : '')
+    + '" data-gk="' + esc(key) + '">';
+  h += '<div class="tgroup-head" data-toggle="' + esc(key) + '">';
+  h += '<div class="row1"><div class="name">' + esc(title) + '</div>'
+    + '<div class="st ' + sum.cls + '">' + esc(sum.text) + '</div></div>';
+  h += '<div class="gline"><span class="gmeta">' + esc(sum.meta) + '</span>'
+    + '<span class="gtag">已折叠</span><span class="gchev"></span></div>';
+  if (sum.pct >= 0) h += '<div class="bar"><i style="width:' + sum.pct + '%"></i></div>';
+  h += '</div>';
+  h += '<div class="tgroup-body" style="height:' + (open ? 'auto' : '0px') + '">';
+  h += '<div class="tgroup-inner">';
+  ts.forEach(function (t) {
+    h += '<div class="gitem" data-id="' + esc(t.id) + '">' + taskCoreHtml(t, partLabel(t, title)) + '</div>';
+  });
+  h += '</div></div></div>';
+  return h;
+}
+
 function renderTasks() {
   // 每秒轮询都会走到这里，内容没变化就绝不重建 DOM
   var sig = S.tasks.map(function (t) {
@@ -1824,55 +1977,69 @@ function renderTasks() {
     return;
   }
   S.seenTasks = S.seenTasks || {};
+  S.expandedGroups = S.expandedGroups || {};
   var html = '';
   if (S.tasks.length) {
     html += '<div style="display:flex;justify-content:flex-end;margin:-4px 2px 8px">'
       + '<button class="btn ghost sm" id="btnClear" style="font-size:12px">清空记录</button></div>';
   }
-  list.forEach(function (t) {
-    var pct = Math.max(0, Math.min(100, t.progress || 0));
-    var cls = t.status === 'done' ? 'done' : (t.status === 'error' || t.status === 'cancel') ? 'error' : '';
-    var isNew = !S.seenTasks[t.id];
-    S.seenTasks[t.id] = 1;
-    html += '<div class="card task' + (isNew ? ' anim' : '') + '">';
-    html += '<div class="row1"><div class="name">' + esc(t.name) + '</div>'
-      + '<div class="st ' + esc(t.status) + '">' + esc(t.statusText) + '</div></div>';
-    html += '<div class="bar ' + cls + '"><i style="width:' + (t.status === 'done' ? 100 : pct) + '%"></i></div>';
-    html += '<div class="row2"><span>';
-    if (t.status === 'download') {
-      html += size(t.done) + ' / ' + size(t.total) + ' · ' + size(t.speed) + '/s';
-    } else if (t.status === 'merge') {
-      html += '正在合并音视频…';
-    } else if (t.status === 'done') {
-      html += (t.quality ? esc(t.quality) + ' · ' : '') + size(t.total > 0 ? t.total : t.done)
-        + (t.note ? ' · ' + esc(t.note) : '');
-    } else if (t.status === 'error') {
-      html += esc(t.error || '失败');
-    } else if (t.status === 'cancel') {
-      html += '已取消';
-    } else {
-      html += '等待中…';
-    }
-    html += '</span><span>' + (t.path ? esc(t.path.split('/').pop()) : '') + '</span></div>';
 
-    // 操作
-    html += '<div class="acts">';
-    if (t.status === 'download' || t.status === 'merge' || t.status === 'wait' || t.status === 'parse') {
-      html += '<button class="btn sm danger" data-act="cancel" data-id="' + t.id + '">取消</button>';
-    } else if (t.status === 'error' || t.status === 'cancel') {
-      html += '<button class="btn sm danger" data-act="remove" data-id="' + t.id + '">删除</button>';
-      html += '<button class="btn sm" data-act="retry" data-id="' + t.id + '">重试</button>';
-    } else if (t.status === 'done') {
-      html += '<button class="btn sm" data-act="remove" data-id="' + t.id + '">移出列表</button>';
-      html += '<button class="btn sm" data-act="share" data-id="' + t.id + '">分享</button>';
-      html += '<button class="btn sm primary" data-act="open" data-id="' + t.id + '">播放</button>';
+  // 同一视频的不同分P（同 bvid、非合集）合并为一张卡片；合集各集 bvid 不同，不会被合并
+  var groups = [], gmap = {};
+  list.forEach(function (t) {
+    var bv = (t.bvid == null ? '' : String(t.bvid)).trim();
+    var key = bv ? ('bv:' + bv) : ('t:' + t.id);
+    var g = gmap[key];
+    if (!g) { g = { key: key, tasks: [] }; gmap[key] = g; groups.push(g); }
+    g.tasks.push(t);
+  });
+
+  groups.forEach(function (g) {
+    var ts = g.tasks;
+    var isNewAny = false;
+    ts.forEach(function (t) {
+      if (!S.seenTasks[t.id]) { S.seenTasks[t.id] = 1; isNewAny = true; }
+    });
+    if (ts.length >= 2 && g.key.indexOf('bv:') === 0) {
+      html += groupCardHtml(ts, g.key, isNewAny);
+    } else {
+      html += '<div class="card task' + (isNewAny ? ' anim' : '') + '">' + taskCoreHtml(ts[0]) + '</div>';
     }
-    html += '</div></div>';
   });
   $('#taskList').innerHTML = html;
 }
 
+function toggleTaskGroup(head) {
+  var card = head.closest('.tgroup');
+  if (!card) return;
+  var key = head.dataset.toggle;
+  var body = card.querySelector('.tgroup-body');
+  if (!body) return;
+  S.expandedGroups = S.expandedGroups || {};
+  var opening = !card.classList.contains('open');
+  if (opening) {
+    S.expandedGroups[key] = 1;
+    card.classList.add('open');
+    body.style.height = body.scrollHeight + 'px';
+    body.addEventListener('transitionend', function onEnd(ev) {
+      if (ev.target !== body || ev.propertyName !== 'height') return;
+      body.removeEventListener('transitionend', onEnd);
+      if (card.classList.contains('open')) body.style.height = 'auto';
+    });
+  } else {
+    delete S.expandedGroups[key];
+    // 从“当前实际高度”过渡回 0（含自动高度/动画中途状态），避免跳变
+    var cur = Math.round(body.getBoundingClientRect().height) || body.scrollHeight;
+    body.style.height = cur + 'px';
+    body.offsetHeight;                 // 强制回流，确保下一帧从当前高度开始过渡
+    card.classList.remove('open');
+    body.style.height = '0px';
+  }
+}
+
 $('#taskList').addEventListener('click', function (e) {
+  var head = e.target.closest('.tgroup-head');
+  if (head) { toggleTaskGroup(head); return; }
   var b = e.target.closest('button[data-act]');
   if (!b) {
     if (e.target.closest('#btnClear')) {
@@ -1889,6 +2056,21 @@ $('#taskList').addEventListener('click', function (e) {
   if (act === 'cancel') { Native.cancel(id); toast('已取消'); }
   if (act === 'retry') { Native.retry(id); toast('重新开始'); }
   if (act === 'remove') { Native.remove(id); S.tasks = S.tasks.filter(function (x) { return x.id !== id; }); renderTasks(); }
+  if (act === 'delete') {
+    openConfirm('删除已下载的视频？', '将同时删除原文件并移出任务列表，删除后无法恢复。', '删除', true, function () {
+      call('deleteTask', id).then(function (r) {
+        if (!r || !r.ok) {
+          toast((r && r.msg) || '删除失败');
+          return;
+        }
+        S.tasks = S.tasks.filter(function (x) { return x.id !== id; });
+        renderTasks();
+        toast('已删除文件并移出列表');
+        setTimeout(pollTasks, 200);
+      });
+    });
+    return;
+  }
   if (act === 'open' && t) Native.open(t.uri || '');
   if (act === 'share' && t) Native.share(t.uri || '', t.name);
   if (act !== 'open' && act !== 'share') setTimeout(pollTasks, 200);
@@ -1901,6 +2083,19 @@ var LIMIT = { threads: [1, 16], maxTask: [1, 4] };
 
 /* 更新日志：新版本往下加一条，v 必须和 build.gradle 的 versionName 一致（首页/日志里的"当前"靠它对齐） */
 var CHANGELOG = [
+  {
+    v: '1.2.0', d: '2026-12-17', items: [
+      '修复：同时属于 UP 主合集的多 P 视频，现在会展开该视频自己的各个分 P（原来在合集里只显示为一条、只能下载第一个）',
+      '修复：老接口多段 durl 视频完整下载并拼接（原来只取第一段）',
+      '修复：仅下载音频时的体积预览（音频体积字段读取错误导致大小不显示）',
+      '修复：下载进度通知不显示（改用新通知渠道、独立状态栏下载图标，并设置立即显示、静音）',
+      '新增：下载时在通知栏显示进度（前台服务保活，退到后台下载不受影响）；首次下载时请求通知权限',
+      '新增：已完成任务卡片增加「删除」按钮，弹出确认后同步删除原文件与弹幕并移出列表',
+      '新增：同一视频的多个分 P 任务合并为一张分 P 卡片，点击展开 / 收起，并在折叠态显示「已折叠」标签',
+      '新增：设置页「退出登录」前弹出确认框，防止误操作',
+      '优化：「同时下载弹幕」开关从设置页移到下载页「仅下载音频」下方'
+    ]
+  },
   {
     v: '1.1.0', d: '2026-12-16', items: [
       '修复：解析多 P、UP 主合集、番剧 / 影视链接时，自动勾选链接所指的那一集（?p=N 定位对应 P，合集按视频匹配，番剧按 ep 匹配）',
@@ -2175,8 +2370,42 @@ $('#qrOverlay').addEventListener('click', function (e) {
     closeOverlay($('#qrOverlay'));
   }
 });
+var _confirmCb = null;
+
+function openConfirm(title, desc, okText, danger, onOk) {
+  _confirmCb = onOk || null;
+  $('#confirmTitle').textContent = title || '确认操作？';
+  $('#confirmDesc').textContent = desc || '';
+  var ok = $('#confirmOk');
+  ok.textContent = okText || '确定';
+  ok.style.background = danger ? '#FFF0F2' : 'var(--pink)';
+  ok.style.color = danger ? 'var(--red)' : '#fff';
+  ok.style.fontWeight = '600';
+  $('#confirmCancel').disabled = false;
+  ok.disabled = false;
+  openOverlay($('#confirmOverlay'));
+}
+
+function closeConfirm() {
+  closeOverlay($('#confirmOverlay'));
+  _confirmCb = null;
+}
+
+$('#confirmCancel').addEventListener('click', closeConfirm);
+$('#confirmOk').addEventListener('click', function () {
+  var cb = _confirmCb;
+  closeConfirm();
+  if (cb) cb();
+});
+$('#confirmOverlay').addEventListener('click', function (e) {
+  if (e.target.id === 'confirmOverlay') closeConfirm();
+});
+
 $('#btnLogout').addEventListener('click', function () {
-  if (Native.logout) Native.logout();
+  openConfirm('退出登录？', '退出后会清除本机保存的 Cookie 与账号信息；已下载的文件和任务不受影响。',
+    '退出登录', true, function () {
+      if (Native.logout) Native.logout();
+    });
 });
 $('#btnRefresh').addEventListener('click', async function () {
   var r = await call('refreshUser');

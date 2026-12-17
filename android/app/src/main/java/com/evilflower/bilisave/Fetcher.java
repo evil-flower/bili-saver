@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.RandomAccessFile;
 import java.net.HttpURLConnection;
+import java.util.List;
 
 /**
  * 多线程分段下载器：与桌面版一致的多线程加速。
@@ -205,5 +206,59 @@ public class Fetcher {
         while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
         in.close();
         out.close();
+    }
+
+    /**
+     * 按顺序拼接多个分段文件（老接口 durl 多段）。
+     * stripFlvHeader=true 时跳过第 2 段起每个 FLV 文件头与 PreviousTagSize0，避免中间夹着重复文件头。
+     */
+    static void concat(List<File> parts, File dest, boolean stripFlvHeader) throws IOException {
+        FileOutputStream out = new FileOutputStream(dest);
+        byte[] buf = new byte[256 * 1024];
+        try {
+            for (int idx = 0; idx < parts.size(); idx++) {
+                File p = parts.get(idx);
+                InputStream in = new java.io.FileInputStream(p);
+                try {
+                    if (stripFlvHeader && idx > 0) {
+                        byte[] head = new byte[13];
+                        int got = 0;
+                        while (got < head.length) {
+                            int n = in.read(head, got, head.length - got);
+                            if (n < 0) break;
+                            got += n;
+                        }
+                        long skip = 0;
+                        if (got >= 13 && head[0] == 'F' && head[1] == 'L' && head[2] == 'V') {
+                            int off = ((head[5] & 0xFF) << 24) | ((head[6] & 0xFF) << 16)
+                                    | ((head[7] & 0xFF) << 8) | (head[8] & 0xFF);
+                            if (off >= 9 && off <= 4096) skip = off + 4L;
+                        }
+                        if (skip > 0) {
+                            if (skip < got) out.write(head, (int) skip, got - (int) skip);
+                            long remain = skip - got;
+                            while (remain > 0) {
+                                long sk = in.skip(remain);
+                                if (sk <= 0) {
+                                    if (in.read() < 0) break;
+                                    sk = 1;
+                                }
+                                remain -= sk;
+                            }
+                        } else if (got > 0) {
+                            // 不是 FLV 头：刚读出的字节不能丢
+                            out.write(head, 0, got);
+                        }
+                    }
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                } finally {
+                    try { in.close(); } catch (Exception ignored) {}
+                }
+            }
+            out.flush();
+        } finally {
+            try { out.close(); } catch (Exception ignored) {}
+        }
     }
 }

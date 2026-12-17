@@ -1,8 +1,11 @@
 package com.evilflower.bilisave;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
 import android.view.View;
@@ -82,6 +85,29 @@ public class MainActivity extends android.app.Activity {
     private String pendingText = "";
 
     private static final int REQ_LOGIN = 1001;
+    private static final int REQ_NOTIFY = 1002;
+
+    /** 下载开始时请求通知权限（Android 13+）；拒绝也不影响下载，只是通知栏不显示进度 */
+    private void ensureNotifyPermission() {
+        try {
+            if (Build.VERSION.SDK_INT >= 33
+                    && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFY);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_NOTIFY) {
+            boolean ok = grantResults != null && grantResults.length > 0
+                    && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            AppLog.i("Notify", ok ? "已允许通知权限" : "通知权限未允许，下载继续但通知栏不显示进度");
+            if (ok && dm != null && dm.hasActiveWork()) DownloadService.start(this);
+        }
+    }
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
@@ -163,6 +189,7 @@ public class MainActivity extends android.app.Activity {
 
         @JavascriptInterface
         public void start(String id, String itemsJson) {
+            runOnUiThread(MainActivity.this::ensureNotifyPermission);
             new Thread(() -> {
                 String res;
                 try {
@@ -199,6 +226,12 @@ public class MainActivity extends android.app.Activity {
         @JavascriptInterface
         public void remove(String id) {
             dm.remove(id);
+        }
+
+        /** 删除已完成任务并同步删除原文件 */
+        @JavascriptInterface
+        public void deleteTask(String id, String taskId) {
+            new Thread(() -> cb(id, dm.deleteTask(taskId).toString())).start();
         }
 
         @JavascriptInterface

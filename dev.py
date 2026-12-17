@@ -4,8 +4,8 @@
 内部开发版：改动先出 dev 号给人验收，验收过了才转成正版号。
 
 用法（项目根目录）：
-    python dev.py                  # 构建当前内部开发版（首次自动 dev.0.1；同一版内重构建只涨 versionCode）
-    python dev.py --next           # 开始下一批改动：开发号进一位（dev.0.1 → dev.0.2）
+    python dev.py                  # 构建当前内部开发版（同一 dev 号内重构建只涨 versionCode）
+    python dev.py --next           # 开始下一批改动：开发号进一位（dev.0.1 → dev.0.2，历史开发号不复用）
     python dev.py --dry-run        # 只打印将写入的版本号，不改文件、不编译
     python dev.py --promote X.Y.Z  # 验收通过：写入正式版本号并走 release.py 归档 / 打 tag
 
@@ -45,13 +45,25 @@ def write_ver(vc, vn):
     open(GRADLE_FILE, "w", encoding="utf-8").write(s)
 
 
+def max_dev_num():
+    """已经构建过的最大内部开发号（历史开发号单调递增、作废不复用）"""
+    mx = 0
+    if os.path.isdir(DEV_DIR):
+        for name in os.listdir(DEV_DIR):
+            m = re.match(r"bili-saver-dev\.0\.(\d+)-vc\d+\.apk$", name)
+            if m:
+                mx = max(mx, int(m.group(1)))
+    return mx
+
+
 def cmd_dev(next_batch=False, dry=False):
     vc, vn = read_ver()
     m = re.match(r"dev\.0\.(\d+)$", vn)
     if m:
         n = int(m.group(1)) + (1 if next_batch else 0)
     else:
-        n = 1
+        # 正式版之后开始新的开发周期：接着历史最大开发号继续，不回到 1
+        n = max_dev_num() + 1
     new_vc, new_vn = vc + 1, "dev.0.%d" % n
     print("内部开发版: %s (vc%d) → %s (vc%d)" % (vn, vc, new_vn, new_vc))
     if dry:

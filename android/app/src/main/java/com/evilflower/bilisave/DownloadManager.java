@@ -49,6 +49,8 @@ public class DownloadManager {
         public double speed;
         public volatile boolean cancelled = false;
         public volatile boolean running = false;
+        /** 该任务导出的所有文件（content:// URI 或绝对路径），删除任务时同步清理 */
+        public List<String> files = new ArrayList<>();
     }
 
     private static DownloadManager inst;
@@ -116,6 +118,9 @@ public class DownloadManager {
                 o.put("ep", t.ep);
                 o.put("qn", t.qn);
                 o.put("audioOnly", t.audioOnly);
+                JSONArray fs = new JSONArray();
+                for (String fp : t.files) if (fp != null && fp.length() > 0) fs.put(fp);
+                o.put("files", fs);
                 arr.put(o);
             }
             sp.edit().putString("done_tasks", arr.toString()).apply();
@@ -148,6 +153,11 @@ public class DownloadManager {
                 t.ep = o.optLong("ep");
                 t.qn = o.optInt("qn");
                 t.audioOnly = o.optBoolean("audioOnly");
+                JSONArray fs = o.optJSONArray("files");
+                if (fs != null) for (int j = 0; j < fs.length(); j++) {
+                    String fp = fs.optString(j);
+                    if (fp != null && fp.length() > 0) t.files.add(fp);
+                }
                 t.running = false;
                 if (!tasks.containsKey(t.id)) tasks.put(t.id, t);
             }
@@ -260,6 +270,7 @@ public class DownloadManager {
                 ids.put(t.id);
                 submit(t);
             }
+            if (ids.length() > 0) DownloadService.start(ctx);
             out.put("ok", true);
             out.put("ids", ids);
         } catch (Exception e) {
@@ -286,6 +297,9 @@ public class DownloadManager {
         File vFile = new File(vPath);
         File aFile = new File(aPath);
         boolean separate = false;
+        List<File> durlTmp = new ArrayList<>();
+        String outExt = ".mp4";
+        t.files.clear();
         try {
             t.status = "parse";
             JSONObject stream = BiliApi.playurl(t.kind, t.bvid, t.cid, t.ep, t.qn, t.audioOnly);
@@ -304,14 +318,50 @@ public class DownloadManager {
             Fetcher.Progress pg = n -> t.done += n;
 
             String durl = stream.optString("durl");
+            JSONArray segs = stream.optJSONArray("segments");
+            if (segs == null && durl.length() > 0) {
+                segs = new JSONArray();
+                JSONObject so = new JSONObject();
+                so.put("url", durl);
+                so.put("size", stream.optLong("size"));
+                so.put("backups", new JSONArray());
+                segs.put(so);
+            }
             File resultFile;
-            if (durl.length() > 0) {
-                // 整段 mp4
+            if (segs != null && segs.length() > 0) {
+                // 整段 / 老接口 durl：可能包含多段（分段视频），全部下载后按顺序拼接，不再只下第 0 段
                 t.status = "download";
-                t.total = stream.optLong("size");
-                File raw = new File(tmpDir, t.id + ".mp4");
-                fetch(durl, new JSONArray(), raw, BiliApi.REF_VIDEO, pg, cc);
-                resultFile = raw;
+                String fmt = stream.optString("format", "mp4");
+                boolean flv = "flv".equalsIgnoreCase(fmt);
+                outExt = flv ? ".flv" : ".mp4";
+                long sum = 0;
+                for (int i = 0; i < segs.length(); i++) {
+                    JSONObject so = segs.getJSONObject(i);
+                    long sz = so.optLong("size");
+                    if (sz <= 0) sz = Math.max(0, Fetcher.probe(so.optString("url"), BiliApi.REF_VIDEO));
+                    sum += sz;
+                }
+                t.total = sum;
+                List<File> segFiles = new ArrayList<>();
+                for (int i = 0; i < segs.length(); i++) {
+                    if (t.cancelled) throw new Exception("已取消");
+                    JSONObject so = segs.getJSONObject(i);
+                    File sf = new File(tmpDir, t.id + "_seg" + i + outExt);
+                    segFiles.add(sf);
+                    durlTmp.add(sf);
+                    fetch(so.optString("url"), so.optJSONArray("backups"), sf,
+                            BiliApi.REF_VIDEO, pg, cc);
+                }
+                if (t.cancelled) throw new Exception("已取消");
+                if (segFiles.size() == 1) {
+                    resultFile = segFiles.get(0);
+                } else {
+                    File merged = new File(tmpDir, t.id + "_all" + outExt);
+                    Fetcher.concat(segFiles, merged, flv);
+                    resultFile = merged;
+                    AppLog.i("Task", t.id + " durl 多段拼接完成 segs=" + segFiles.size()
+                            + " bytes=" + merged.length());
+                }
             } else {
                 String videoUrl = stream.optString("videoUrl");
                 String audioUrl = stream.optString("audioUrl");
@@ -356,18 +406,24 @@ public class DownloadManager {
             String base = safe(t.name);
             if (separate) {
                 String[] r1 = export(vFile, base + "_视频.mp4", "video/mp4");
-                export(aFile, base + "_音频.m4a", "audio/mp4");
+                String[] r2 = export(aFile, base + "_音频.m4a", "audio/mp4");
                 t.filePath = r1[0];
                 t.uri = r1[1];
+                trackExported(t, r1);
+                trackExported(t, r2);
                 t.note = "合并失败，已分轨保存（视频 + 音频）";
             } else if (t.audioOnly || resultFile == null || resultFile.getName().endsWith(".m4a")) {
                 String[] res = export(resultFile, base + ".m4a", "audio/mp4");
                 t.filePath = res[0];
                 t.uri = res[1];
+                trackExported(t, res);
             } else {
-                String[] res = export(resultFile, base + ".mp4", "video/mp4");
+                boolean flvOut = outExt.equals(".flv");
+                String[] res = export(resultFile, base + outExt,
+                        flvOut ? "video/x-flv" : "video/mp4");
                 t.filePath = res[0];
                 t.uri = res[1];
+                trackExported(t, res);
             }
 
             // 弹幕
@@ -375,8 +431,11 @@ public class DownloadManager {
                 String xml = BiliApi.danmaku(t.cid);
                 if (xml != null && xml.length() > 100) {
                     try {
-                        exportText(xml.getBytes("UTF-8"), safe(t.name) + ".xml", "text/xml");
-                        t.note = "已附带弹幕";
+                        String xmlUri = exportText(xml.getBytes("UTF-8"), safe(t.name) + ".xml", "text/xml");
+                        if (xmlUri != null && xmlUri.length() > 0) {
+                            t.files.add(xmlUri);
+                            t.note = "已附带弹幕";
+                        }
                     } catch (Exception ignored) {}
                 }
             }
@@ -403,6 +462,11 @@ public class DownloadManager {
                 vFile.delete();
             if (aFile.exists()) //noinspection ResultOfMethodCallIgnored
                 aFile.delete();
+            for (File sf : durlTmp) {
+                if (sf != null && sf.exists()) //noinspection ResultOfMethodCallIgnored
+                    sf.delete();
+            }
+            if (!hasActiveWork()) DownloadService.stop(ctx);
         }
     }
 
@@ -475,18 +539,31 @@ public class DownloadManager {
         }
     }
 
-    private void exportText(byte[] data, String fileName, String mime) throws Exception {
+    private String exportText(byte[] data, String fileName, String mime) throws Exception {
         if (Build.VERSION.SDK_INT >= 29) {
             ContentValues cv = new ContentValues();
             cv.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName);
             cv.put(MediaStore.MediaColumns.MIME_TYPE, mime);
             cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/bili-saver");
             Uri uri = ctx.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
-            if (uri == null) return;
+            if (uri == null) return "";
             try (OutputStream os = ctx.getContentResolver().openOutputStream(uri)) {
                 os.write(data);
             }
+            return uri.toString();
         }
+        return "";
+    }
+
+    /** 记录该任务导出的文件（content:// 或绝对路径），供「删除」时同步删除原文件 */
+    private void trackExported(Task t, String[] res) {
+        if (t == null || res == null) return;
+        String u = res.length > 1 ? res[1] : "";
+        String target = "";
+        if (u != null && u.startsWith("content://")) target = u;
+        else if (u != null && u.startsWith("file://")) target = u.substring(7);
+        else if (res.length > 0 && res[0] != null && res[0].startsWith("/")) target = res[0];
+        if (target.length() > 0 && !t.files.contains(target)) t.files.add(target);
     }
 
     // ------------------------------------------------------------ 任务操作
@@ -509,6 +586,8 @@ public class DownloadManager {
                 o.put("id", t.id);
                 o.put("name", t.name);
                 o.put("sub", t.sub);
+                o.put("bvid", t.bvid);
+                o.put("cid", t.cid);
                 o.put("status", t.status);
                 o.put("statusText", statusText(t.status));
                 o.put("quality", t.quality);
@@ -559,6 +638,7 @@ public class DownloadManager {
         t.speed = 0;
         t.lastDone = 0;
         submit(t);
+        DownloadService.start(ctx);
     }
 
     public void remove(String id) {
@@ -570,6 +650,110 @@ public class DownloadManager {
         }
         tasks.remove(id);
         persistDone();
+    }
+
+    /**
+     * 删除已完成任务，并同步删除它导出的所有原文件（视频 / 分轨音频 / 弹幕 xml）。
+     * 返回 { ok, deleted, failed, msg }
+     */
+    public JSONObject deleteTask(String id) {
+        JSONObject out = new JSONObject();
+        try {
+            Task t = tasks.get(id);
+            if (t == null) {
+                out.put("ok", true);
+                out.put("deleted", 0);
+                out.put("failed", 0);
+                return out;
+            }
+            if (t.running) {
+                out.put("ok", false);
+                out.put("msg", "任务正在进行，请先取消");
+                return out;
+            }
+            List<String> targets = new ArrayList<>(t.files);
+            if (targets.isEmpty()) {
+                if (t.uri != null && t.uri.length() > 0) targets.add(t.uri);
+                else if (t.filePath != null && t.filePath.length() > 0) targets.add(t.filePath);
+            }
+            int deleted = 0, failed = 0;
+            List<String> remaining = new ArrayList<>();
+            for (String target : targets) {
+                if (target == null || target.length() == 0) continue;
+                boolean ok = false;
+                try {
+                    if (target.startsWith("content://")) {
+                        int n = ctx.getContentResolver().delete(Uri.parse(target), null, null);
+                        // n==0 通常表示已被用户手动删掉，也视为清理成功
+                        ok = true;
+                    } else {
+                        File f = new File(target.startsWith("file://") ? target.substring(7) : target);
+                        ok = !f.exists() || f.delete();
+                    }
+                } catch (Exception e) {
+                    ok = false;
+                    AppLog.w("Task", "删除文件失败: " + e.getClass().getSimpleName());
+                }
+                if (ok) {
+                    deleted++;
+                } else {
+                    failed++;
+                    remaining.add(target);
+                }
+            }
+            if (failed == 0) {
+                tasks.remove(id);
+            } else {
+                t.files.clear();
+                t.files.addAll(remaining);
+            }
+            persistDone();
+            AppLog.i("Task", "删除任务与文件 " + id + " files=" + deleted + " failed=" + failed);
+            out.put("ok", failed == 0);
+            out.put("deleted", deleted);
+            out.put("failed", failed);
+            if (failed > 0) out.put("msg", "有 " + failed + " 个文件未能删除");
+        } catch (Exception e) {
+            try {
+                out = new JSONObject();
+                out.put("ok", false);
+                out.put("msg", e.getMessage() == null ? e.toString() : e.getMessage());
+            } catch (Exception ignored) {}
+        }
+        return out;
+    }
+
+    /** 是否有排队 / 进行中的任务（用于前台通知服务） */
+    public boolean hasActiveWork() {
+        for (Task t : tasks.values()) {
+            if (t.running) return true;
+            String s = t.status;
+            if ("wait".equals(s) || "parse".equals(s) || "download".equals(s) || "merge".equals(s)) return true;
+        }
+        return false;
+    }
+
+    public int activeTaskCount() {
+        int n = 0;
+        for (Task t : tasks.values()) {
+            if (t.running || "wait".equals(t.status) || "parse".equals(t.status)
+                    || "download".equals(t.status) || "merge".equals(t.status)) n++;
+        }
+        return n;
+    }
+
+    /** 进行中任务的总进度百分比；未知总大小时返回 -1 */
+    public int progressPercent() {
+        long done = 0, total = 0;
+        for (Task t : tasks.values()) {
+            if (t.running || "wait".equals(t.status) || "parse".equals(t.status)
+                    || "download".equals(t.status) || "merge".equals(t.status)) {
+                done += Math.max(0, t.done);
+                if (t.total > 0) total += t.total;
+            }
+        }
+        if (total <= 0) return -1;
+        return (int) Math.max(0, Math.min(100, done * 100 / total));
     }
 
     public Task get(String id) {

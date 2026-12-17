@@ -3,7 +3,7 @@
 开源的安卓 B 站（哔哩哔哩）视频下载器：原生 APK，纯 Java + WebView 界面，**零 Gradle 第三方依赖**，
 音视频用系统 `MediaExtractor` + `MediaMuxer` 无损合并，不依赖 ffmpeg。
 
-当前版本 **1.1.0**（versionCode 8）
+当前版本 **1.2.0**（versionCode 14）
 
 > 非官方第三方工具，与哔哩哔哩（Bilibili）官方无任何关联。
 > 请遵守平台用户协议与当地法律法规，不要传播未经授权的下载内容；视频版权归原作者与平台所有。
@@ -90,34 +90,13 @@ Releases 里的 APK 为 release 构建、由项目自有证书签名：`adb inst
 cd android
 export JAVA_HOME=/path/to/jdk-21
 export ANDROID_HOME=/path/to/android-sdk
-gradle :app:assembleRelease --no-daemon
+gradle :app:assembleDebug --no-daemon
 ```
 
-产物：`android/app/build/outputs/apk/release/app-release.apk`
+产物：`android/app/build/outputs/apk/debug/app-debug.apk`（debug 构建，适合本地自测与二次开发）。
 
+> 正式发布包使用独立签名，签名材料不随仓库分发；未配置签名时 `assembleRelease` 会直接失败，属预期行为。
 > `local.properties` 的 `sdk.dir` 是机器相关路径，已被 `.gitignore` 排除；本地首次构建时添上即可，Android Studio 会自动生成。
-
-### 签名配置
-
-正式包用自有 keystore 签名，签名材料不入库：
-
-1. 生成密钥（一次即可，妥善备份）：
-   ```bash
-   keytool -genkeypair -v -keystore bili-saver-release.jks -storetype PKCS12 \
-     -alias bilisave -keyalg RSA -keysize 2048 -validity 10000 \
-     -dname "CN=your-name, O=bili-saver, C=CN"
-   ```
-2. 将配置文件保存在仓库外。默认读取 `%LOCALAPPDATA%\bili-saver\keystore.properties`；
-   也可通过环境变量 `BILI_SAVER_SIGNING_PROPERTIES` 指定其他外部路径。在该文件中填写：
-   ```properties
-   storeFile=C:/path/to/bili-saver-release.jks
-   storePassword=你的keystore密码
-   keyAlias=bilisave
-   keyPassword=你的密钥密码
-   ```
-3. `*.jks` / `*.keystore` / `keystore.properties` 均已在 `.gitignore` 中排除，**不要提交**；
-   缺少有效配置或 keystore 时，release 构建会失败，不会回退为 debug 签名。
-4. 校验签名：`apksigner verify --print-certs app-release.apk`
 
 ## 工程结构
 
@@ -141,7 +120,6 @@ compose/                       实验分支（applicationId: com.evilflower.bili
                                仅用于验证 Compose + GPU 模糊的液态玻璃底栏，功能未与正式版同步
                                Kotlin 2.3.0 / Compose 1.10.0 / Cloudy 0.6.1
 
-release.py                     本地发版脚本
 CHANGELOG.md                   更新日志（与 App 内一致）
 LICENSE                        MIT
 ```
@@ -154,44 +132,10 @@ LICENSE                        MIT
 - 清晰度列表读接口返回的 `accept_quality` / `accept_description`，不写死
 - 体积估算复用同一套选流规则（最高可用档、同档优先 AVC、配最高码率音轨），估算值 ≈ 实际下载大小
 
-## 发版与版本存档
+## 反馈
 
-```bash
-python release.py
-```
-
-自动完成：读版本号 → `assembleRelease`（用本地 keystore 签名）→ APK 归档到 `versions/` 与桌面 `bili-saver-版本存档/` →
-更新存档里的 `版本说明.md` → 刷新桌面 `bili-saver.apk` → git 提交并打 `v{版本号}` 标签。
-
-发版只需改两处：
-
-1. `android/app/build.gradle` → `versionCode` +1、`versionName` 改新号
-2. `android/app/src/main/assets/index.html` → `CHANGELOG` 数组最前面加一条
-
-运行时版本号由 `PackageManager` 读取，界面不写死。
-
-### 内部开发版（先验收、后定版号）
-
-改动先出**内部开发版**给人验收，验收通过后才并入正式版本号：
-
-```bash
-python dev.py                  # 构建下一个内部开发版 dev.0.N（0.1 起单调递增）
-python dev.py --dry-run        # 只看将写入的号，不构建
-python dev.py --promote 1.1.0  # 验收通过：写入正式版号并执行 release.py 归档 / 打 tag
-```
-
-- 开发版 `versionName` 为 `dev.0.N`（界面显示「开发版 0.N」），**不是** SemVer 版本号：
-  不写更新日志、不打 tag、不进正式存档、不改 README 的版本号
-- 包名不变，`adb install -r` 可直接覆盖已装版本并保留数据
-- `versionCode` 与正式版共用同一条递增序列，每构建一次 +1；转正时取下一个号
-- 验收通过后按兼容性判定正式版本号：新增功能 → MINOR，修缺陷 → PATCH，破坏性变更 → MAJOR
-
-## 反馈与诊断日志
-
-- 遇到解析失败、下载异常或界面问题：设置页最底部「日志与反馈」→ **导出最近一天的日志（ZIP）**
-- 只导出最近 24 小时的应用运行日志 + 应用版本 / 设备型号 / 系统版本，打包到 `Download/bili-saver/logs/bili-saver-logs-YYYYMMDD-HHMMSS.zip`
-- 导出前会再次自动脱敏：链接查询参数、Cookie / SESSDATA / token 等键值、长令牌串、账号昵称与头像都不会出现在日志里
-- 到 GitHub Issues 选择「🐛 缺陷反馈」，把 zip 直接拖进「诊断日志」一栏即可
+遇到解析失败、下载异常或界面问题，欢迎到 [GitHub Issues](https://github.com/evil-flower/bili-saver/issues/new?template=bug_report.yml) 反馈。
+可在 App「设置 → 日志与反馈」导出最近 24 小时诊断日志（ZIP，已自动脱敏，不含 Cookie / 账号信息），直接附在 Issue 里即可。
 
 ## 已知限制
 

@@ -292,28 +292,44 @@ public class BiliApi {
                     JSONArray items = new JSONArray();
                     for (int j = 0; j < eps.length(); j++) {
                         JSONObject e = eps.getJSONObject(j);
-                        JSONObject item = new JSONObject();
-                        item.put("bvid", e.optString("bvid"));
-                        item.put("cid", e.optLong("cid"));
-                        item.put("ep", 0);
-                        item.put("title", e.optString("title"));
                         JSONObject arc = e.optJSONObject("arc");
-                        item.put("dur", arc == null ? 0 : arc.optLong("duration"));
-                        item.put("badge", "");
-                        // 链接点的是合集里的哪一集：bvid 对得上（或 aid 兜底）就标 cur，前端自动勾选
                         boolean mine = (myBvid.length() > 0 && myBvid.equals(e.optString("bvid")))
                                 || (myAid > 0 && arc != null && arc.optLong("aid") == myAid);
-                        if (mine) {
-                            if (multiP && pPage > 1 && pPage <= pages.length()) {
-                                JSONObject pg = pages.getJSONObject(pPage - 1);
+                        if (mine && multiP) {
+                            // 多P视频同时属于合集：合集里的这一项展开成它自己的各 P（合集条目 cid 只是第 1P），
+                            // 否则其它 P 在合集模式下看不到也选不了；只把链接指向的那一 P 标 cur
+                            int curPage = (pPage >= 1 && pPage <= pages.length()) ? pPage : 1;
+                            for (int k = 0; k < pages.length(); k++) {
+                                JSONObject pg = pages.getJSONObject(k);
+                                JSONObject item = new JSONObject();
+                                item.put("bvid", myBvid.length() > 0 ? myBvid : e.optString("bvid"));
                                 item.put("cid", pg.optLong("cid"));
+                                item.put("ep", 0);
+                                item.put("aid", pg.optLong("aid", myAid));
+                                int pageNo = pg.optInt("page", k + 1);
+                                String part = pg.optString("part");
+                                item.put("title", part.length() > 0
+                                        ? ("P" + pageNo + " " + part)
+                                        : (e.optString("title") + " · P" + pageNo));
                                 item.put("dur", pg.optLong("duration"));
-                                item.put("title", e.optString("title") + " · P" + pPage);
+                                item.put("badge", e.optString("badge"));
+                                if (pageNo == curPage) item.put("cur", true);
+                                items.put(item);
+                                count++;
                             }
-                            item.put("cur", true);
+                        } else {
+                            JSONObject item = new JSONObject();
+                            item.put("bvid", e.optString("bvid"));
+                            item.put("cid", e.optLong("cid"));
+                            item.put("ep", 0);
+                            item.put("title", e.optString("title"));
+                            item.put("dur", arc == null ? 0 : arc.optLong("duration"));
+                            item.put("badge", e.optString("badge"));
+                            // 链接点的是合集里的哪一集：bvid 对得上（或 aid 兜底）就标 cur，前端自动勾选
+                            if (mine) item.put("cur", true);
+                            items.put(item);
+                            count++;
                         }
-                        items.put(item);
-                        count++;
                     }
                     JSONObject g = new JSONObject();
                     String name = sections.length() > 1 ? sec.optString("title") : seasonTitle;
@@ -547,17 +563,37 @@ public class BiliApi {
         JSONObject dash = d.optJSONObject("dash");
 
         if (dash == null) {
-            // 老接口兜底：整段 mp4
+            // 老接口 / 整段兜底：durl 可能是多段（分段视频），全部返回由下载端依次下载并拼接
             JSONArray durl = d.optJSONArray("durl");
             if (durl == null || durl.length() == 0) throw new IOException("该视频没有可用播放地址");
-            JSONObject u = durl.getJSONObject(0);
-            out.put("durl", u.optString("url"));
-            out.put("size", u.optLong("size"));
-            out.put("qn", qn);
-            out.put("codec", "mp4");
-            out.put("quality", qualityName(qn));
-            AppLog.i("Playurl", kind + " 请求 qn=" + qn + " -> 整段 mp4 qn=" + qn
-                    + " size=" + out.optLong("size"));
+            JSONArray segs = new JSONArray();
+            long sum = 0;
+            for (int i = 0; i < durl.length(); i++) {
+                JSONObject u = durl.getJSONObject(i);
+                String su = u.optString("url");
+                if (su.length() == 0) continue;
+                JSONObject seg = new JSONObject();
+                seg.put("url", su);
+                seg.put("size", u.optLong("size"));
+                JSONArray bu = u.optJSONArray("backup_url");
+                seg.put("backups", bu == null ? new JSONArray() : bu);
+                segs.put(seg);
+                sum += u.optLong("size");
+            }
+            if (segs.length() == 0) throw new IOException("该视频没有可用播放地址");
+            int aqn = d.optInt("quality", qn);
+            if (aqn <= 0) aqn = qn > 0 ? qn : 127;
+            String fmt = d.optString("format", "mp4");
+            if (fmt.length() == 0) fmt = "mp4";
+            out.put("segments", segs);
+            out.put("durl", segs.getJSONObject(0).optString("url"));   // 兼容字段：首段
+            out.put("size", sum);
+            out.put("format", fmt);
+            out.put("qn", aqn);
+            out.put("codec", fmt);
+            out.put("quality", qualityName(aqn));
+            AppLog.i("Playurl", kind + " 请求 qn=" + qn + " -> 整段 " + fmt + " segs=" + segs.length()
+                    + " qn=" + aqn + " size=" + sum);
             return out;
         }
 
