@@ -397,6 +397,67 @@ public class MainActivity extends android.app.Activity {
             }).start();
         }
 
+        /** 我创建的收藏夹列表 */
+        @JavascriptInterface
+        public void favFolders(String id) {
+            new Thread(() -> cb(id, BiliApi.favFolders().toString())).start();
+        }
+
+        /** 收藏夹内容（分页，pn 从 1 起） */
+        @JavascriptInterface
+        public void favItems(String id, String mediaId, String pn) {
+            new Thread(() -> {
+                String res;
+                try {
+                    res = BiliApi.favItems(Long.parseLong(mediaId),
+                            Integer.parseInt(pn == null || pn.length() == 0 ? "1" : pn)).toString();
+                } catch (Exception e) {
+                    res = "{\"ok\":false,\"msg\":\"参数错误\"}";
+                }
+                cb(id, res);
+            }).start();
+        }
+
+        /** 稍后再看列表 */
+        @JavascriptInterface
+        public void watchLater(String id) {
+            new Thread(() -> cb(id, BiliApi.watchLater().toString())).start();
+        }
+
+        /** 观看历史（cursor 翻页） */
+        @JavascriptInterface
+        public void history(String id, String max, String viewAt, String business) {
+            new Thread(() -> {
+                String res;
+                try {
+                    long m = max == null || max.length() == 0 ? 0 : Long.parseLong(max);
+                    long v = viewAt == null || viewAt.length() == 0 ? 0 : Long.parseLong(viewAt);
+                    res = BiliApi.history(m, v, business == null ? "" : business).toString();
+                } catch (Exception e) {
+                    res = "{\"ok\":false,\"msg\":\"参数错误\"}";
+                }
+                cb(id, res);
+            }).start();
+        }
+
+        /** 收藏夹列表不带 cid：进入下载确认页前按 bvid 取第 1P 的 cid（用于清晰度与体积预览） */
+        @JavascriptInterface
+        public void resolveCid(String id, String bvid) {
+            new Thread(() -> {
+                String res;
+                try {
+                    long cid = BiliApi.resolveCid(bvid == null ? "" : bvid);
+                    JSONObject o = new JSONObject();
+                    o.put("ok", cid > 0);
+                    o.put("cid", cid);
+                    res = o.toString();
+                } catch (Exception e) {
+                    res = "{\"ok\":false,\"msg\":\"视频信息获取失败\"}";
+                }
+                cb(id, res);
+            }).start();
+        }
+
         /** 这个视频实际可选的清晰度（HDR / 4K / 8K 都靠它） */
         @JavascriptInterface
         public void qualities(String id, String kind, String bvid, String cid, String ep) {

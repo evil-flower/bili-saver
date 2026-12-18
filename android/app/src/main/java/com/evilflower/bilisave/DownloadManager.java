@@ -298,6 +298,13 @@ public class DownloadManager {
         t.files.clear();
         try {
             t.status = "parse";
+            if (t.cid <= 0 && "video".equals(t.kind) && t.bvid != null && t.bvid.length() > 0) {
+                // 收藏夹等列表接口不返回 cid，下载前按 bvid 取第 1P 的 cid
+                long cid = BiliApi.resolveCid(t.bvid);
+                if (cid <= 0) throw new Exception("视频已失效");
+                t.cid = cid;
+                AppLog.i("Task", t.id + " 补齐 cid=" + cid);
+            }
             JSONObject stream = BiliApi.playurl(t.kind, t.bvid, t.cid, t.ep, t.qn, t.audioOnly);
             t.quality = stream.optString("quality");
             int wantQn = t.qn;

@@ -497,6 +497,75 @@
   @keyframes up{from{transform:translateY(100%)}to{transform:translateY(0)}}
   .sheet h4{margin:0 0 12px;font-size:15px;text-align:center}
   .sheet .frow[data-qn]{padding:14px 4px}
+
+  /* ---------- 我的内容（解析页入口 + 全屏列表页） ---------- */
+  .mine-grid{display:flex;gap:10px}
+  .mine-tile{flex:1;display:flex;flex-direction:column;align-items:center;gap:7px;padding:14px 4px 12px;
+    border:0;border-radius:14px;background:#F7F7F9;color:var(--text);font-size:13px;font-weight:600;
+    font-family:inherit;line-height:1.2;
+    transition:transform .22s var(--spring),background .18s var(--ease-out)}
+  .mine-tile:active{transform:scale(.94);background:#EFEFF2}
+  .mine-ico{width:40px;height:40px;border-radius:13px;display:flex;align-items:center;justify-content:center}
+  .mine-ico svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;
+    stroke-linecap:round;stroke-linejoin:round;display:block}
+  .mine-ico.fav{background:rgba(251,114,153,.12);color:var(--pink)}
+  .mine-ico.later{background:rgba(0,174,236,.12);color:var(--blue)}
+  .mine-ico.hist{background:rgba(138,120,255,.14);color:#7B68EE}
+  .mine-lock{font-size:12px;color:var(--sub);line-height:1.7;margin:0}
+  .minebody{padding-bottom:calc(104px + var(--safe-b))}
+  .mine-head{font-size:12px;color:#61666D;font-weight:600;margin:2px 4px 10px;line-height:1.5}
+  .mine-all{width:70px;text-align:right;font-size:14px;color:var(--pink);font-weight:600;
+    transition:transform .18s var(--spring),opacity .18s var(--ease-out)}
+  .mine-all:active{transform:scale(.9);opacity:.6}
+  .mine-all.hide{visibility:hidden}
+  .mfolder{display:flex;align-items:center;gap:12px;padding:13px 2px;border-bottom:1px solid #F5F5F7;
+    border-radius:10px;transition:background .18s var(--ease-out)}
+  .mfolder:last-child{border-bottom:0}
+  .mfolder:active{background:#F7F7F9}
+  .mfolder .fico{width:46px;height:46px;border-radius:14px;background:rgba(251,114,153,.12);color:var(--pink);
+    display:flex;align-items:center;justify-content:center;flex:0 0 auto}
+  .mfolder .fico svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;
+    stroke-linecap:round;stroke-linejoin:round}
+  .mfolder .fn{flex:1;min-width:0}
+  .mfolder .fn .ft{font-size:14.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .mfolder .fn .fs{font-size:12px;color:var(--sub);margin-top:4px}
+  .mfolder .chev{font-size:20px;color:#C9CBD0;flex:0 0 auto;padding-left:4px}
+  .mitem{display:flex;align-items:center;gap:10px;padding:10px 2px;border-bottom:1px solid #F5F5F7;
+    border-radius:10px;transition:background .18s var(--ease-out);
+    content-visibility:auto;contain-intrinsic-size:auto 80px}
+  .mitem:last-child{border-bottom:0}
+  .mitem:active{background:#F6F6F8}
+  .mitem .cb{width:20px;height:20px;border-radius:6px;border:1.5px solid #D3D6DB;flex:0 0 auto;
+    display:flex;align-items:center;justify-content:center;background:#fff;
+    transition:background .18s var(--ease-out),border-color .18s var(--ease-out),transform .2s var(--spring)}
+  .mitem .cb.on{background:var(--pink);border-color:var(--pink);animation:cbPop .3s var(--spring)}
+  .mitem .cb.on::after{content:"";width:5px;height:9px;border:2px solid #fff;border-top:0;border-left:0;
+    transform:rotate(45deg) translate(-1px,-1px)}
+  .mitem.dead{opacity:.48}
+  .mitem.dead .cb{background:#F1F2F4;border-color:#E3E5E8}
+  .mthumb{width:104px;height:59px;border-radius:9px;background:#EFEFF2;overflow:hidden;position:relative;flex:0 0 auto}
+  .mthumb img{width:100%;height:100%;object-fit:cover;display:block}
+  .mdur{position:absolute;right:4px;bottom:4px;background:rgba(0,0,0,.62);color:#fff;font-size:10px;
+    padding:1px 4px;border-radius:4px;line-height:1.35;font-variant-numeric:tabular-nums}
+  .mtxt{flex:1;min-width:0}
+  .mtxt .mt{font-size:13.5px;line-height:1.42;display:-webkit-box;-webkit-line-clamp:2;
+    -webkit-box-orient:vertical;overflow:hidden;word-break:break-all}
+  .mtxt .ms{font-size:11px;color:var(--sub);margin-top:4px;display:flex;gap:6px;align-items:center;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .mfoot{text-align:center;font-size:12px;color:#B4B8BF;padding:14px 0 6px;line-height:1.7}
+  .mfoot.err{color:var(--red)}
+  .mfoot .mretry{color:var(--pink);font-weight:600;margin-left:6px}
+  .minebar{position:absolute;left:16px;right:16px;bottom:calc(16px + var(--safe-b));padding:8px;border-radius:22px;
+    background:linear-gradient(180deg,rgba(255,255,255,.86),rgba(255,255,255,.66));
+    -webkit-backdrop-filter:blur(14px) saturate(180%);backdrop-filter:blur(14px) saturate(180%);
+    border:1px solid rgba(255,255,255,.82);
+    box-shadow:0 12px 28px rgba(24,25,28,.13), inset 0 1px 0 rgba(255,255,255,.95);
+    display:flex;gap:10px;align-items:center;z-index:5;
+    transform:translateY(150%);opacity:0;pointer-events:none;
+    transition:transform .38s var(--spring),opacity .24s var(--ease-out)}
+  .minebar.on{transform:translateY(0);opacity:1;pointer-events:auto}
+  .minebar .cnt{font-size:12px;color:var(--sub);flex:0 0 auto}
+  .minebar .btn{flex:1}
 </style>
 </head>
 <body>
@@ -529,6 +598,31 @@
         <div class="us" id="ckState">点此登录，解锁 1080P / 4K</div>
       </div>
       <div class="chev">›</div>
+    </div>
+  </div>
+
+  <div class="card" id="mineCard">
+    <h3>我的内容 <span class="tip" id="mineTip">登录后可用</span></h3>
+    <div id="mineOn" style="display:none">
+      <div class="mine-grid">
+        <button class="mine-tile" onclick="openMine('fav')">
+          <span class="mine-ico fav"><svg viewBox="0 0 24 24"><path d="M3.6 7.6a2 2 0 0 1 2-2h3.1l2.1 2.2h7.6a2 2 0 0 1 2 2v7.6a2 2 0 0 1-2 2H5.6a2 2 0 0 1-2-2z"/></svg></span>
+          <span>收藏夹</span>
+        </button>
+        <button class="mine-tile" onclick="openMine('later')">
+          <span class="mine-ico later"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.2"/><path d="M12 7.4v5l3.2 1.9"/></svg></span>
+          <span>稍后再看</span>
+        </button>
+        <button class="mine-tile" onclick="openMine('hist')">
+          <span class="mine-ico hist"><svg viewBox="0 0 24 24"><path d="M3.8 12a8.2 8.2 0 1 0 2.5-5.9"/><path d="M3.8 4.8v3.9h3.9"/><path d="M12 8v4.4l2.9 1.7"/></svg></span>
+          <span>观看历史</span>
+        </button>
+      </div>
+      <div class="hint">登录账号的收藏夹、稍后再看和观看记录，点开勾选就能直接下载。</div>
+    </div>
+    <div id="mineOff">
+      <div class="mine-lock">登录后可查看并直接下载该账号的收藏夹、稍后再看与观看历史。</div>
+      <button class="btn primary" onclick="go('setting')" style="width:100%;margin-top:12px;padding:12px">去登录</button>
     </div>
   </div>
 </div>
@@ -704,6 +798,20 @@
   </div>
 </div>
 
+<!-- ================= 我的内容（全屏二级页） ================= -->
+<div class="fullpage" id="minePage">
+  <div class="fbar">
+    <div class="fback" id="mineBack" onclick="mineBack()">‹ 返回</div>
+    <div class="ftitle" id="mineTitle">我的内容</div>
+    <div class="fright mine-all hide" id="mineAll" onclick="mineSelectAll()">全选</div>
+  </div>
+  <div class="fbody minebody" id="mineBody"></div>
+  <div class="minebar" id="mineBar">
+    <div class="cnt" id="mineCount">已选 0 项</div>
+    <button class="btn primary" id="mineStart" disabled>开始下载</button>
+  </div>
+</div>
+
 <!-- ================= 底部导航 ================= -->
 <div class="tabbar" id="tabbar">
   <div class="liquid" id="liquid"><i></i></div>
@@ -822,6 +930,49 @@ if (typeof Native === 'undefined') {
       },
       logout: function () { window.__loginDone && window.__loginDone(); },
       refreshUser: function (id) { setTimeout(function () { window.__cb(id, '{"isLogin":false}'); }, 200); },
+      favFolders: function (id) {
+        setTimeout(function () {
+          window.__cb(id, JSON.stringify({ ok: true, items: [
+            { id: 1001, title: '默认收藏夹', count: 28 },
+            { id: 1002, title: '学习资料', count: 12 },
+            { id: 1003, title: '稍后研究', count: 5 }
+          ] }));
+        }, 250);
+      },
+      favItems: function (id, mediaId, pn) {
+        setTimeout(function () {
+          var items = [];
+          for (var i = 0; i < 8; i++) {
+            items.push({ kind: 'video', bvid: 'BV1mock' + i + 'xx', cid: 0, aid: 1000 + i,
+              title: '示例收藏视频 ' + ((pn - 1) * 20 + i + 1) + '：这是一个用于预览布局的标题',
+              cover: '', dur: 300 + i * 37, owner: '演示 UP 主', play: 123456, page: 1, dead: i === 3 });
+          }
+          window.__cb(id, JSON.stringify({ ok: true, title: '默认收藏夹', total: 28, hasMore: pn < 2, items: items }));
+        }, 300);
+      },
+      watchLater: function (id) {
+        setTimeout(function () {
+          window.__cb(id, JSON.stringify({ ok: true, count: 2, items: [
+            { kind: 'video', bvid: 'BV1later1xx', cid: 111, aid: 2001, title: '稍后再看示例视频', cover: '', dur: 1834, owner: '演示 UP 主', progress: 320 },
+            { kind: 'video', bvid: 'BV1later2xx', cid: 112, aid: 2002, title: '第二条稍后再看', cover: '', dur: 620, owner: '另一个 UP 主', progress: 0 }
+          ] }));
+        }, 250);
+      },
+      history: function (id, max, viewAt, business) {
+        setTimeout(function () {
+          var items = [];
+          for (var i = 0; i < 6; i++) {
+            items.push({ kind: 'video', bvid: 'BV1hist' + i + 'xx', cid: 300 + i, aid: 3000 + i,
+              title: '观看历史示例 ' + (i + 1), cover: '', dur: 600 + i * 60, owner: '演示 UP 主', progress: i * 60 });
+          }
+          window.__cb(id, JSON.stringify({ ok: true, items: items, hasMore: false, cursor: { max: 0, viewAt: 0, business: '' } }));
+        }, 300);
+      },
+      resolveCid: function (id, bvid) {
+        setTimeout(function () {
+          window.__cb(id, JSON.stringify({ ok: true, cid: 123456 }));
+        }, 120);
+      },
       tasks: function () { return JSON.stringify(tasks); },
       pendingText: function () { return ''; },
       parse: function (id) {
@@ -1477,6 +1628,7 @@ $('#tabbar').addEventListener('click', function (e) {
 });
 
 window.__back = function () {
+  if ($('#minePage').classList.contains('on')) { mineBack(); return; }
   if ($('#aboutPage').classList.contains('on')) { closeAbout(); return; }
   if ($('#overlay').classList.contains('on')) { closeOverlay($('#overlay')); return; }
   if ($('#qrOverlay').classList.contains('on')) { closeOverlay($('#qrOverlay')); qrStop(); return; }
@@ -1818,15 +1970,15 @@ $('#btnStart').addEventListener('click', async function () {
   var items = keys.map(function (k) {
     var it = S.sel[k];
     return {
-      kind: S.parsed.kind,
+      kind: it.kind || S.parsed.kind,
       bvid: it.bvid || '',
       cid: it.cid || 0,
       ep: it.ep || 0,
       aid: it.aid || 0,
       qn: S.cfg.qn,
       audioOnly: S.audioOnly,
-      title: buildName(it),
-      sub: S.parsed.title
+      title: it.task || buildName(it),
+      sub: it.sub || S.parsed.title
     };
   });
   var r = await call('start', JSON.stringify(items));
@@ -2107,6 +2259,13 @@ var LIMIT = { threads: [1, 16], maxTask: [1, 4] };
 /* 更新日志：新版本往下加一条，v 必须和 build.gradle 的 versionName 一致（首页/日志里的"当前"靠它对齐） */
 var CHANGELOG = [
   {
+    v: '1.4.0', d: '2026-12-18', items: [
+      '新增：解析页账号卡下方新增「我的内容」入口，登录后可直接浏览并下载该账号的收藏夹、稍后再看、观看历史（未登录时显示登录引导）',
+      '新增：收藏夹支持按文件夹查看；收藏夹、稍后再看与观看历史均展示封面、时长、UP 主、播放量和观看进度（如「看到 xx%」「已看完」），滑到底部自动加载更多，已失效视频置灰且不可选',
+      '新增：列表支持多选与全选；点击「开始下载」会先进入与链接解析相同的确认页，可选清晰度、查看预估大小，切换「仅下载音频」「同时下载弹幕」并调整勾选，再次点击「开始下载」才正式开始下载'
+    ]
+  },
+  {
     v: '1.3.0', d: '2026-12-18', items: [
       '新增：启动动画——从桌面打开应用时，白底中央显示粉色电视矢量图标，箭头向下滑出电视，视角随即加速穿过空电视内屏，平滑进入应用（从分享进入时不播放）',
       '更换：应用图标改为粉色电视 + 下载箭头的矢量图形，透明背景、只显示图形本身',
@@ -2235,6 +2394,10 @@ function renderLogin() {
     ? '已登录 · 可下载高清晰度'
     : '点此登录，解锁 1080P / 4K';
   setAvatar($('#avatarTop'), on ? c.face : '');
+  // 解析页「我的内容」入口：登录后显示三个入口，未登录显示登录引导
+  $('#mineOn').style.display = on ? 'block' : 'none';
+  $('#mineOff').style.display = on ? 'none' : 'block';
+  $('#mineTip').textContent = on ? '直接下载' : '登录后可用';
 }
 
 $('#btnLogin').addEventListener('click', function () {
@@ -2617,6 +2780,490 @@ $('#btnQn').addEventListener('click', function () {
 $('#overlay').addEventListener('click', function (e) {
   if (e.target.id === 'overlay') closeOverlay($('#overlay'));
 });
+
+/* ============================================================
+   我的内容：收藏夹 / 稍后再看 / 观看历史（直接下载）
+============================================================ */
+var MINE = {
+  kind: '', view: '',           // fav: folders/items；later/hist: list
+  folders: null, folderId: 0, folderTitle: '',
+  items: [], map: {}, sel: {},
+  pn: 0, hasMore: false, busy: false, gen: 0,
+  cursor: null, sub: ''
+};
+var MINE_TITLES = { fav: '收藏夹', later: '稍后再看', hist: '观看历史' };
+
+function hms(sec) {
+  sec = Math.max(0, Math.round(sec || 0));
+  var h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+  function p(n) { return (n < 10 ? '0' : '') + n; }
+  return h > 0 ? (h + ':' + p(m) + ':' + p(s)) : (m + ':' + p(s));
+}
+function wans(n) {
+  n = n || 0;
+  if (n >= 100000000) return (n / 100000000).toFixed(1).replace(/\.0$/, '') + '亿';
+  if (n >= 10000) return (n / 10000).toFixed(1).replace(/\.0$/, '') + '万';
+  return String(n);
+}
+function mKey(it) {
+  return (it.bvid || '') + '|' + (it.cid || 0) + '|' + (it.ep || 0) + '|' + (it.aid || 0);
+}
+function progressText(it) {
+  if (!it || it.progress == null || it.progress <= 0 || !it.dur || it.dur <= 0) return '';
+  var pct = Math.min(100, Math.round(it.progress * 100 / it.dur));
+  if (pct >= 96) return '已看完';
+  if (pct <= 0) return '';
+  return '看到 ' + pct + '%';
+}
+
+function mineSetBar(on) {
+  $('#mineBar').classList.toggle('on', !!on);
+}
+function mineBackLabel() {
+  $('#mineBack').textContent = (MINE.kind === 'fav' && MINE.view === 'items') ? '‹ 收藏夹' : '‹ 返回';
+}
+
+function openMine(kind) {
+  if (!S.cfg.isLogin) {
+    toast('请先登录');
+    go('setting');
+    return;
+  }
+  MINE.kind = kind;
+  MINE.view = kind === 'fav' ? 'folders' : 'list';
+  MINE.folders = null;
+  MINE.folderId = 0;
+  MINE.folderTitle = '';
+  MINE.items = [];
+  MINE.map = {};
+  MINE.sel = {};
+  MINE.pn = 0;
+  MINE.hasMore = false;
+  MINE.busy = false;
+  MINE.cursor = null;
+  MINE.sub = MINE_TITLES[kind] || '';
+  MINE.gen++;
+  $('#mineTitle').textContent = MINE_TITLES[kind] || '我的内容';
+  $('#mineBody').scrollTop = 0;
+  var el = $('#minePage');
+  el.classList.remove('closing');
+  el.classList.add('on');
+  mineBackLabel();
+  if (kind === 'fav') {
+    $('#mineAll').classList.add('hide');
+    mineSetBar(false);
+    loadFolders();
+  } else {
+    mineSetListShell();
+    loadMinePage(true);
+  }
+}
+
+function closeMine() {
+  var el = $('#minePage');
+  if (!el.classList.contains('on')) return;
+  el.classList.remove('on');
+  el.classList.add('closing');
+  setTimeout(function () { el.classList.remove('closing'); }, CLOSE_MS);
+  MINE.gen++;
+}
+
+function mineBack() {
+  if (MINE.kind === 'fav' && MINE.view === 'items') {
+    MINE.view = 'folders';
+    MINE.sel = {};
+    MINE.gen++;
+    mineBackLabel();
+    $('#mineAll').classList.add('hide');
+    mineSetBar(false);
+    renderFolders();
+    return;
+  }
+  closeMine();
+}
+
+function handleMineAuth(r) {
+  if (r && r.login) {
+    toast('登录已失效，请重新登录');
+    S.cfg.isLogin = false;
+    renderLogin();
+    closeMine();
+    go('setting');
+    return true;
+  }
+  return false;
+}
+
+function mineLoading(text) {
+  $('#mineBody').innerHTML = '<div class="empty" style="padding:48px 10px">' + esc(text || '正在加载…') + '</div>';
+}
+function mineError(msg) {
+  $('#mineBody').innerHTML = '<div class="empty" style="padding:48px 10px;color:#F5445B">' + esc(msg || '加载失败')
+    + '<br><button class="btn sm" style="margin-top:12px" onclick="mineRetry()">重试</button></div>';
+  mineSetBar(false);
+  $('#mineAll').classList.add('hide');
+}
+function mineRetry() {
+  if (MINE.kind === 'fav') {
+    if (MINE.view === 'folders') loadFolders(); else loadFavItems(true);
+  } else {
+    mineSetListShell();
+    loadMinePage(true);
+  }
+}
+
+/* ---------------- 收藏夹列表 ---------------- */
+async function loadFolders() {
+  var gen = ++MINE.gen;
+  MINE.view = 'folders';
+  mineBackLabel();
+  mineLoading('正在加载收藏夹…');
+  var r = await call('favFolders');
+  if (gen !== MINE.gen) return;
+  if (handleMineAuth(r)) return;
+  if (!r || !r.ok) { mineError((r && r.msg) || '收藏夹加载失败'); return; }
+  MINE.folders = r.items || [];
+  renderFolders();
+}
+
+function renderFolders() {
+  var list = MINE.folders || [];
+  if (!list.length) {
+    $('#mineBody').innerHTML = '<div class="empty" style="padding:48px 10px">还没有收藏夹</div>';
+    return;
+  }
+  var html = '<div class="card">';
+  list.forEach(function (f) {
+    html += '<div class="mfolder" data-fid="' + esc(String(f.id)) + '">'
+      + '<div class="fico"><svg viewBox="0 0 24 24"><path d="M3.6 7.6a2 2 0 0 1 2-2h3.1l2.1 2.2h7.6a2 2 0 0 1 2 2v7.6a2 2 0 0 1-2 2H5.6a2 2 0 0 1-2-2z"/></svg></div>'
+      + '<div class="fn"><div class="ft">' + esc(f.title || '未命名收藏夹') + '</div>'
+      + '<div class="fs">' + (f.count || 0) + ' 个视频</div></div>'
+      + '<div class="chev">›</div></div>';
+  });
+  html += '</div>';
+  $('#mineBody').innerHTML = html;
+  $('#mineBody').scrollTop = 0;
+  $('#mineAll').classList.add('hide');
+  mineSetBar(false);
+}
+
+function openFolder(id, title) {
+  MINE.folderId = id;
+  MINE.folderTitle = title || '';
+  MINE.sub = title || '收藏夹';
+  MINE.view = 'items';
+  MINE.sel = {};
+  MINE.items = [];
+  MINE.map = {};
+  MINE.pn = 0;
+  MINE.hasMore = true;
+  MINE.busy = false;
+  mineBackLabel();
+  mineSetListShell();
+  loadFavItems(true);
+}
+
+/* ---------------- 通用列表 ---------------- */
+function mineSetListShell() {
+  $('#mineBody').innerHTML = '<div id="mineHead"></div><div class="card" id="mineList" style="padding-top:6px;padding-bottom:6px"></div><div class="mfoot" id="mineFoot"></div>';
+  $('#mineBody').scrollTop = 0;
+  $('#mineAll').classList.add('hide');
+  mineSetBar(true);
+  mineUpdateBar();
+}
+
+function mineUpdateBar() {
+  var n = Object.keys(MINE.sel).length;
+  $('#mineCount').textContent = '已选 ' + n + ' 项';
+  $('#mineStart').disabled = n === 0;
+  var live = MINE.items.filter(function (it) { return !it.dead; });
+  var allOn = live.length > 0 && live.every(function (it) { return !!MINE.sel[mKey(it)]; });
+  var btn = $('#mineAll');
+  if (btn) btn.textContent = allOn ? '取消' : '全选';
+}
+
+function mineAfterLoad() {
+  var foot = $('#mineFoot');
+  if (!foot) return;
+  if (!MINE.items.length) foot.textContent = '';
+  else if (MINE.hasMore) foot.textContent = '上滑加载更多';
+  else foot.textContent = '— 没有更多了 —';
+  var live = MINE.items.filter(function (it) { return !it.dead; });
+  $('#mineAll').classList.toggle('hide', !live.length);
+  mineUpdateBar();
+}
+
+function mineAppend(items) {
+  var listEl = $('#mineList');
+  if (!listEl) return;
+  var html = '';
+  (items || []).forEach(function (it) {
+    if (!it || (!it.bvid && !it.ep)) return;
+    it.title = it.title || '未命名视频';
+    var k = mKey(it);
+    if (MINE.map[k]) return;       // 翻页边界可能重复，去重
+    MINE.map[k] = it;
+    MINE.items.push(it);
+    html += mineRowHtml(it, k);
+  });
+  if (html) listEl.insertAdjacentHTML('beforeend', html);
+}
+
+function mineRowHtml(it, k) {
+  var on = !!MINE.sel[k];
+  var parts = [];
+  if (it.dead) parts.push('<span class="tag" style="background:#F1F2F4;color:#9499A0">已失效</span>');
+  if (it.kind === 'pgc') parts.push('<span class="tag">番剧</span>');
+  if (it.owner) parts.push(esc(it.owner));
+  if (it.play) parts.push(wans(it.play) + '播放');
+  if (it.page > 1) parts.push(it.page + 'P');
+  var pg = progressText(it);
+  if (pg) parts.push(pg);
+  var cover = it.cover
+    ? '<img src="' + esc(it.cover) + '" referrerpolicy="no-referrer" loading="lazy" alt="">' : '';
+  return '<div class="mitem' + (it.dead ? ' dead' : '') + '" data-k="' + esc(k) + '">'
+    + '<div class="cb' + (on ? ' on' : '') + '"></div>'
+    + '<div class="mthumb">' + cover
+    + (it.dur ? '<span class="mdur">' + hms(it.dur) + '</span>' : '') + '</div>'
+    + '<div class="mtxt"><div class="mt">' + esc(it.title) + '</div>'
+    + '<div class="ms">' + parts.join(' · ') + '</div></div></div>';
+}
+
+function mineLoadMore() {
+  if (MINE.busy) return;
+  if (MINE.kind === 'fav' && MINE.view === 'items') {
+    if (MINE.hasMore) loadFavItems(false);
+  } else if (MINE.kind === 'hist') {
+    if (MINE.hasMore) loadHistory(false);
+  }
+}
+
+function loadMinePage(reset) {
+  if (MINE.kind === 'fav') { loadFavItems(reset); return; }
+  if (MINE.kind === 'later') { loadLater(); return; }
+  loadHistory(true);
+}
+
+/* ---------------- 收藏夹内容（分页 20 条） ---------------- */
+async function loadFavItems(reset) {
+  if (MINE.busy) return;
+  if (!reset && !MINE.hasMore) return;
+  if (reset) {
+    MINE.gen++;
+    MINE.pn = 0;
+    MINE.hasMore = true;
+    MINE.items = [];
+    MINE.map = {};
+    MINE.sel = {};
+  }
+  var gen = MINE.gen;
+  var next = MINE.pn + 1;
+  MINE.busy = true;
+  var listEl = $('#mineList'), footEl = $('#mineFoot');
+  if (reset && listEl) listEl.innerHTML = '';
+  if (footEl) { footEl.className = 'mfoot'; footEl.textContent = '正在加载…'; }
+  $('#mineAll').classList.add('hide');
+  mineUpdateBar();
+  var r = await call('favItems', String(MINE.folderId), String(next));
+  if (gen !== MINE.gen) return;
+  MINE.busy = false;
+  if (handleMineAuth(r)) return;
+  if (!r || !r.ok) {
+    if (next === 1) { mineError((r && r.msg) || '收藏夹加载失败'); return; }
+    var f = $('#mineFoot');
+    if (f) { f.className = 'mfoot err'; f.innerHTML = '加载失败 <span class="mretry" onclick="mineLoadMore()">重试</span>'; }
+    return;
+  }
+  MINE.pn = next;
+  MINE.hasMore = !!r.hasMore;
+  if (r.title) { MINE.folderTitle = r.title; MINE.sub = r.title; }
+  if (next === 1 && $('#mineHead')) {
+    $('#mineHead').innerHTML = '<div class="mine-head">' + esc(MINE.folderTitle || '收藏夹')
+      + ' · 共 ' + (r.total != null ? r.total : (r.items || []).length) + ' 个视频</div>';
+  }
+  mineAppend(r.items || []);
+  if (!MINE.items.length) {
+    $('#mineList').innerHTML = '<div class="empty" style="padding:36px 10px">这个收藏夹还是空的</div>';
+  }
+  mineAfterLoad();
+}
+
+/* ---------------- 稍后再看（一次返回全部） ---------------- */
+async function loadLater() {
+  var gen = ++MINE.gen;
+  MINE.busy = true;
+  MINE.items = [];
+  MINE.map = {};
+  MINE.sel = {};
+  MINE.hasMore = false;
+  $('#mineAll').classList.add('hide');
+  mineUpdateBar();
+  var f = $('#mineFoot');
+  if (f) { f.className = 'mfoot'; f.textContent = '正在加载…'; }
+  var r = await call('watchLater');
+  if (gen !== MINE.gen) return;
+  MINE.busy = false;
+  if (handleMineAuth(r)) return;
+  if (!r || !r.ok) { mineError((r && r.msg) || '稍后再看加载失败'); return; }
+  mineAppend(r.items || []);
+  if (!MINE.items.length) {
+    $('#mineList').innerHTML = '<div class="empty" style="padding:36px 10px">稍后再看是空的<br>在 B 站里把想看的视频加进来吧</div>';
+  }
+  mineAfterLoad();
+}
+
+/* ---------------- 观看历史（cursor 翻页） ---------------- */
+async function loadHistory(reset) {
+  if (MINE.busy) return;
+  if (!reset && !MINE.hasMore) return;
+  if (reset) {
+    MINE.gen++;
+    MINE.items = [];
+    MINE.map = {};
+    MINE.sel = {};
+    MINE.cursor = null;
+    MINE.hasMore = true;
+  }
+  var gen = MINE.gen;
+  MINE.busy = true;
+  var f = $('#mineFoot');
+  if (f) { f.className = 'mfoot'; f.textContent = '正在加载…'; }
+  if (reset) $('#mineAll').classList.add('hide');
+  mineUpdateBar();
+  var cur = MINE.cursor;
+  var r = await call('history', cur ? String(cur.max) : '0', cur ? String(cur.viewAt) : '0',
+    cur ? (cur.business || '') : '');
+  if (gen !== MINE.gen) return;
+  MINE.busy = false;
+  if (handleMineAuth(r)) return;
+  if (!r || !r.ok) {
+    if (!MINE.items.length) { mineError((r && r.msg) || '观看历史加载失败'); return; }
+    var fe = $('#mineFoot');
+    if (fe) { fe.className = 'mfoot err'; fe.innerHTML = '加载失败 <span class="mretry" onclick="mineLoadMore()">重试</span>'; }
+    return;
+  }
+  if (r.cursor) MINE.cursor = r.cursor;
+  MINE.hasMore = !!r.hasMore;
+  mineAppend(r.items || []);
+  if (!MINE.items.length) {
+    $('#mineList').innerHTML = '<div class="empty" style="padding:36px 10px">还没有观看历史</div>';
+  }
+  mineAfterLoad();
+}
+
+$('#mineBody').addEventListener('scroll', function () {
+  var el = this;
+  if (el.scrollTop + el.clientHeight >= el.scrollHeight - 220) mineLoadMore();
+});
+
+$('#mineBody').addEventListener('click', function (e) {
+  var f = e.target.closest('.mfolder');
+  if (f) {
+    var id = f.dataset.fid;
+    var folder = (MINE.folders || []).filter(function (x) { return String(x.id) === String(id); })[0] || {};
+    openFolder(id, folder.title || '');
+    return;
+  }
+  var row = e.target.closest('.mitem');
+  if (!row) return;
+  var k = row.dataset.k;
+  var it = MINE.map[k];
+  if (!it) return;
+  if (it.dead) { toast('该视频已失效'); return; }
+  if (MINE.sel[k]) delete MINE.sel[k]; else MINE.sel[k] = it;
+  row.querySelector('.cb').classList.toggle('on', !!MINE.sel[k]);
+  mineUpdateBar();
+});
+
+function mineSelectAll() {
+  if (MINE.view !== 'list' && MINE.view !== 'items') return;
+  var live = MINE.items.filter(function (it) { return !it.dead; });
+  if (!live.length) return;
+  var allOn = live.every(function (it) { return !!MINE.sel[mKey(it)]; });
+  if (allOn) {
+    live.forEach(function (it) { delete MINE.sel[mKey(it)]; });
+  } else {
+    live.forEach(function (it) { MINE.sel[mKey(it)] = it; });
+  }
+  $$('#mineList .mitem').forEach(function (row) {
+    row.querySelector('.cb').classList.toggle('on', !!MINE.sel[row.dataset.k]);
+  });
+  mineUpdateBar();
+}
+
+/* 点「开始下载」先进入和链接解析一样的确认页（选清晰度 / 看大小 / 可再调整勾选），
+   在解析页再次点「开始下载」才真正入队。 */
+$('#mineStart').addEventListener('click', async function () {
+  var btn = this;
+  if (btn.disabled) return;
+  var keys = Object.keys(MINE.sel);
+  if (!keys.length) return;
+  btn.disabled = true;
+  var source = MINE.sub || MINE_TITLES[MINE.kind] || '我的内容';
+  var items = keys.map(function (k) {
+    var it = MINE.sel[k];
+    var title = it.title || '未命名视频';
+    return {
+      kind: it.kind || 'video',
+      bvid: it.bvid || '',
+      cid: it.cid || 0,
+      ep: it.ep || 0,
+      aid: it.aid || 0,
+      title: title,
+      dur: it.dur || 0,
+      cover: it.cover || '',
+      owner: it.owner || '',
+      task: title,
+      sub: source
+    };
+  });
+  var first = items[0];
+  // 收藏夹列表不带 cid：先给第一条补上 cid，后面才能拉清晰度和体积
+  if (first && first.kind === 'video' && !first.cid && first.bvid) {
+    var cidRes = await call('resolveCid', first.bvid);
+    if (cidRes && cidRes.ok && cidRes.cid) first.cid = cidRes.cid;
+  }
+  btn.disabled = false;
+  if (!$('#minePage').classList.contains('on')) return;
+  startMineConfirm(items, source);
+});
+
+function startMineConfirm(items, source) {
+  if (!items || !items.length) return;
+  var seen = {};
+  items = items.filter(function (it) {
+    var k = itemKey(it);
+    if (seen[k]) return false;
+    seen[k] = true;
+    return true;
+  });
+  var first = items[0];
+  var parsed = {
+    kind: first.kind || 'video',
+    title: items.length === 1 ? first.title : ('已选 ' + items.length + ' 个视频'),
+    owner: items.length === 1
+      ? ((first.owner ? first.owner + ' · ' : '') + source)
+      : source,
+    cover: first.cover || '',
+    bvid: first.bvid || '',
+    ep: first.ep || 0,
+    groups: [{ name: '已选视频 (' + items.length + ')', items: items }],
+    count: items.length
+  };
+  S.parsed = parsed;
+  S.sel = {};
+  items.forEach(function (it) { S.sel[itemKey(it)] = it; });
+  S.audioOnly = false;
+  S.qnList = null;
+  S.sizes = {};
+  S.resultAnim = true;
+  MINE.sel = {};
+  if (S.tab !== 'parse') go('parse');
+  closeMine();
+  renderResult();
+  try { $('#page-parse').scrollTop = 0; } catch (e) {}
+  probeQualities();
+}
 
 /* ============================================================
    启动

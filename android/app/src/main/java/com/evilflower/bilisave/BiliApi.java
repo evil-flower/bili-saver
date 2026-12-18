@@ -898,7 +898,7 @@ public class BiliApi {
         return out;
     }
 
-    /** 当前账号信息：{isLogin, uname, face, vip} */    public static JSONObject nav() {
+    /** 当前账号信息：{isLogin, uname, face, vip, mid} */    public static JSONObject nav() {
         JSONObject out = new JSONObject();
         try {
             ensureBuvid();
@@ -909,15 +909,271 @@ public class BiliApi {
             out.put("uname", login ? d.optString("uname") : "");
             out.put("face", login ? d.optString("face") : "");
             out.put("vip", login && d.optInt("vipStatus") == 1);
+            out.put("mid", login ? d.optLong("mid") : 0);
             AppLog.i("Nav", "账号校验：" + (login ? "已登录" : "未登录"));
         } catch (Exception e) {
             try {
                 out.put("isLogin", hasLogin());
                 out.put("uname", "");
+                out.put("mid", 0);
                 out.put("err", String.valueOf(e.getMessage()));
                 AppLog.w("Nav", "账号校验异常: " + e.getMessage());
             } catch (Exception ignored) {}
         }
         return out;
+    }
+
+    // ---------------------------------------------------------------- 我的内容（收藏夹 / 稍后再看 / 观看历史）
+
+    static String httpsUrl(String u) {
+        if (u == null) return "";
+        if (u.startsWith("//")) return "https:" + u;
+        if (u.startsWith("http://")) return "https://" + u.substring(7);
+        return u;
+    }
+
+    static String apiErr(int code, String message) {
+        if (code == -101) return "登录已失效，请重新登录";
+        if (code == -403) return "没有权限访问这个收藏夹";
+        String m = message == null ? "" : message.trim();
+        if (m.length() == 0 || "0".equals(m)) m = "接口错误 " + code;
+        return m;
+    }
+
+    static void fail(JSONObject out, Exception e, String tag) {
+        try {
+            String msg = e.getMessage() == null ? e.toString() : e.getMessage();
+            out.put("ok", false);
+            out.put("msg", msg);
+            out.put("login", !hasLogin() || msg.contains("登录"));
+            AppLog.w(tag, "加载失败: " + msg);
+        } catch (Exception ignored) {}
+    }
+
+    /** 我创建的收藏夹列表：{ok, items:[{id,title,count}]} */
+    public static JSONObject favFolders() {
+        JSONObject out = new JSONObject();
+        try {
+            if (!hasLogin()) throw new IOException("请先登录");
+            ensureBuvid();
+            long mid = 0;
+            try { mid = Long.parseLong(pickCookie(cookie, "DedeUserID")); } catch (Exception ignored) {}
+            if (mid <= 0) mid = nav().optLong("mid");
+            if (mid <= 0) throw new IOException("登录已失效，请重新登录");
+            JSONObject r = getJson("https://api.bilibili.com/x/v3/fav/folder/created/list-all?up_mid=" + mid, REF_VIDEO);
+            int code = r.optInt("code");
+            if (code != 0) throw new IOException(apiErr(code, r.optString("message")));
+            JSONObject d = r.optJSONObject("data");
+            JSONArray list = d == null ? null : d.optJSONArray("list");
+            JSONArray items = new JSONArray();
+            for (int i = 0; list != null && i < list.length(); i++) {
+                JSONObject f = list.getJSONObject(i);
+                JSONObject it = new JSONObject();
+                it.put("id", f.optLong("id"));
+                it.put("title", f.optString("title"));
+                it.put("count", f.optInt("media_count"));
+                it.put("attr", f.optInt("attr"));
+                items.put(it);
+            }
+            out.put("ok", true);
+            out.put("items", items);
+            AppLog.i("Mine", "收藏夹列表 数量=" + items.length());
+        } catch (Exception e) {
+            fail(out, e, "Mine");
+        }
+        return out;
+    }
+
+    /** 收藏夹内容：pn 从 1 起，每页 20 条；{ok, title, total, hasMore, items} */
+    public static JSONObject favItems(long mediaId, int pn) {
+        JSONObject out = new JSONObject();
+        try {
+            if (!hasLogin()) throw new IOException("请先登录");
+            ensureBuvid();
+            String url = "https://api.bilibili.com/x/v3/fav/resource/list?media_id=" + mediaId
+                    + "&pn=" + Math.max(1, pn) + "&ps=20&platform=web&order=mtime&type=0";
+            JSONObject r = getJson(url, REF_VIDEO);
+            int code = r.optInt("code");
+            if (code != 0) throw new IOException(apiErr(code, r.optString("message")));
+            JSONObject d = r.optJSONObject("data");
+            if (d == null) {
+                out.put("ok", true);
+                out.put("items", new JSONArray());
+                out.put("hasMore", false);
+                out.put("total", 0);
+                return out;
+            }
+            JSONObject info = d.optJSONObject("info");
+            JSONArray medias = d.optJSONArray("medias");
+            JSONArray items = new JSONArray();
+            for (int i = 0; medias != null && i < medias.length(); i++) {
+                JSONObject m = medias.getJSONObject(i);
+                int type = m.optInt("type", 2);
+                if (type != 2) continue;          // 音频 / 视频合集等非视频稿件暂不展示
+                String bv = m.optString("bvid");
+                if (bv.length() == 0) bv = m.optString("bv_id");
+                String title = m.optString("title");
+                int attr = m.optInt("attr");
+                boolean dead = bv.length() == 0 || attr == 1 || attr == 9 || "已失效视频".equals(title);
+                JSONObject it = new JSONObject();
+                it.put("kind", "video");
+                it.put("bvid", bv);
+                it.put("aid", m.optLong("id"));
+                it.put("title", title);
+                it.put("cover", httpsUrl(m.optString("cover")));
+                it.put("dur", m.optLong("duration"));
+                JSONObject up = m.optJSONObject("upper");
+                it.put("owner", up == null ? "" : up.optString("name"));
+                JSONObject cnt = m.optJSONObject("cnt_info");
+                it.put("play", cnt == null ? 0 : cnt.optLong("play"));
+                it.put("page", m.optInt("page", 1));
+                it.put("dead", dead);
+                items.put(it);
+            }
+            out.put("ok", true);
+            out.put("title", info == null ? "" : info.optString("title"));
+            out.put("total", info == null ? items.length() : info.optInt("media_count", items.length()));
+            out.put("hasMore", d.optBoolean("has_more", false));
+            out.put("items", items);
+            AppLog.i("Mine", "收藏夹内容 pn=" + pn + " 数量=" + items.length()
+                    + " hasMore=" + d.optBoolean("has_more", false));
+        } catch (Exception e) {
+            fail(out, e, "Mine");
+        }
+        return out;
+    }
+
+    /** 稍后再看（一次返回全部，上限 100）：{ok, count, items} */
+    public static JSONObject watchLater() {
+        JSONObject out = new JSONObject();
+        try {
+            if (!hasLogin()) throw new IOException("请先登录");
+            ensureBuvid();
+            JSONObject r = getJson("https://api.bilibili.com/x/v2/history/toview", REF_VIDEO);
+            int code = r.optInt("code");
+            if (code != 0) throw new IOException(apiErr(code, r.optString("message")));
+            JSONObject d = r.optJSONObject("data");
+            JSONArray list = d == null ? null : d.optJSONArray("list");
+            JSONArray items = new JSONArray();
+            for (int i = 0; list != null && i < list.length(); i++) {
+                JSONObject m = list.getJSONObject(i);
+                String bv = m.optString("bvid");
+                String title = m.optString("title");
+                JSONObject it = new JSONObject();
+                it.put("kind", "video");
+                it.put("bvid", bv);
+                it.put("aid", m.optLong("aid"));
+                it.put("cid", m.optLong("cid"));
+                it.put("title", title);
+                it.put("cover", httpsUrl(m.optString("pic")));
+                it.put("dur", m.optLong("duration"));
+                JSONObject ow = m.optJSONObject("owner");
+                it.put("owner", ow == null ? "" : ow.optString("name"));
+                it.put("progress", m.optLong("progress"));
+                it.put("dead", bv.length() == 0 || title.length() == 0 || "已失效视频".equals(title));
+                items.put(it);
+            }
+            out.put("ok", true);
+            out.put("count", d == null ? items.length() : d.optInt("count", items.length()));
+            out.put("items", items);
+            AppLog.i("Mine", "稍后再看 数量=" + items.length());
+        } catch (Exception e) {
+            fail(out, e, "Mine");
+        }
+        return out;
+    }
+
+    /** 观看历史（只看视频稿件）：首次 max=0 / viewAt=0 / business 为空，翻页原样回传 cursor */
+    public static JSONObject history(long max, long viewAt, String business) {
+        JSONObject out = new JSONObject();
+        try {
+            if (!hasLogin()) throw new IOException("请先登录");
+            ensureBuvid();
+            String url = "https://api.bilibili.com/x/web-interface/history/cursor?ps=20&type=archive";
+            if (viewAt > 0) {
+                url += "&max=" + max + "&view_at=" + viewAt;
+                if (business != null && business.length() > 0) {
+                    url += "&business=" + java.net.URLEncoder.encode(business, "UTF-8");
+                }
+            }
+            JSONObject r = getJson(url, REF_VIDEO);
+            int code = r.optInt("code");
+            if (code != 0) throw new IOException(apiErr(code, r.optString("message")));
+            JSONObject d = r.optJSONObject("data");
+            JSONArray list = d == null ? null : d.optJSONArray("list");
+            JSONArray items = new JSONArray();
+            for (int i = 0; list != null && i < list.length(); i++) {
+                JSONObject m = list.getJSONObject(i);
+                JSONObject h = m.optJSONObject("history");
+                if (h == null) continue;
+                String biz = h.optString("business");
+                String bv = h.optString("bvid");
+                JSONObject it = new JSONObject();
+                if ("pgc".equals(biz)) {
+                    long epid = h.optLong("epid");
+                    long pcid = h.optLong("cid");
+                    if (epid <= 0 || pcid <= 0) continue;
+                    String pt = m.optString("title");
+                    String st = m.optString("show_title");
+                    if (st.length() > 0 && !st.equals(pt)) pt = pt + " " + st;
+                    it.put("kind", "pgc");
+                    it.put("bvid", bv);
+                    it.put("aid", 0);
+                    it.put("cid", pcid);
+                    it.put("ep", epid);
+                    it.put("title", pt);
+                } else {
+                    if (!"archive".equals(biz) || bv.length() == 0) continue;
+                    String title = m.optString("title");
+                    int page = h.optInt("page", 1);
+                    int videos = m.optInt("videos", 1);
+                    String part = h.optString("part");
+                    if (videos > 1 && page > 1 && part.length() > 0) title = title + " P" + page + " " + part;
+                    it.put("kind", "video");
+                    it.put("bvid", bv);
+                    it.put("aid", h.optLong("oid"));
+                    it.put("cid", h.optLong("cid"));
+                    it.put("title", title);
+                }
+                String own = m.optString("author_name");
+                if (own.length() == 0 && "pgc".equals(biz)) own = "番剧 / 影视";
+                it.put("cover", httpsUrl(m.optString("cover")));
+                it.put("dur", m.optLong("duration"));
+                it.put("owner", own);
+                it.put("progress", m.optLong("progress"));
+                it.put("viewAt", m.optLong("view_at"));
+                it.put("dead", "已失效视频".equals(m.optString("title")));
+                items.put(it);
+            }
+            JSONObject cur = d == null ? null : d.optJSONObject("cursor");
+            long nm = cur == null ? 0 : cur.optLong("max");
+            long nv = cur == null ? 0 : cur.optLong("view_at");
+            String nb = cur == null ? "" : cur.optString("business");
+            boolean more = list != null && list.length() > 0 && nv > 0 && nm > 0;
+            JSONObject c = new JSONObject();
+            c.put("max", nm);
+            c.put("viewAt", nv);
+            c.put("business", nb);
+            out.put("ok", true);
+            out.put("items", items);
+            out.put("hasMore", more);
+            out.put("cursor", c);
+            AppLog.i("Mine", "观看历史 返回=" + (list == null ? 0 : list.length())
+                    + " 可用=" + items.length() + " hasMore=" + more);
+        } catch (Exception e) {
+            fail(out, e, "Mine");
+        }
+        return out;
+    }
+
+    /** 收藏夹等列表接口不带 cid：下载前按 bvid 取第 1P 的 cid */
+    public static long resolveCid(String bvid) throws Exception {
+        JSONObject r = getJson("https://api.bilibili.com/x/player/pagelist?bvid=" + bvid, REF_VIDEO);
+        if (r.optInt("code") != 0) {
+            throw new IOException(apiErr(r.optInt("code"), r.optString("message")));
+        }
+        JSONArray arr = r.optJSONArray("data");
+        if (arr == null || arr.length() == 0) throw new IOException("视频已失效");
+        return arr.getJSONObject(0).optLong("cid");
     }
 }
