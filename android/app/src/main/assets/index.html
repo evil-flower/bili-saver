@@ -263,14 +263,6 @@
             transition:left .3s var(--spring),width .2s var(--ease-out);box-shadow:0 1px 3px rgba(0,0,0,.15)}
   .switch:active i{width:26px}
   .switch.on i{left:23px}
-  textarea.area, input.area{
-    width:100%;border:1px solid var(--line);background:#F7F7F9;border-radius:10px;padding:10px;
-    font-size:12px;font-family:ui-monospace,Menlo,Consolas,monospace;resize:vertical;min-height:64px;
-    outline:none;color:var(--text);line-height:1.5
-  }
-  input.area{min-height:0;height:44px;letter-spacing:1px}
-  textarea.area:focus, input.area:focus{border-color:var(--pink);background:#fff}
-
   /* ---------- 底部导航：iOS26 液态玻璃悬浮胶囊 ----------
      参数与 Compose 版同源：左右 16dp、底部留 24dp 安全区、胶囊高 72dp、
      圆角 36dp、内部 6px 留白、透镜圆角 27dp。不贴屏幕底边。 */
@@ -605,16 +597,6 @@
     </div>
   </div>
 
-  <div class="card">
-    <h3>手动填 Cookie <span class="tip">高级</span></h3>
-    <input class="area" id="cookie" type="password" placeholder="SESSDATA=xxxxxx; bili_jct=xxxxxx;"
-           autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false">
-    <div class="hint">
-      一般不用管，上面的登录方式会自动写入。要手动填的话：电脑浏览器登录 b 站 → F12 → Application → Cookies → 复制 <b>SESSDATA</b>。<br>
-      内容已用星号遮挡，避免录屏 / 截图时泄露账号登录态。
-    </div>
-  </div>
-
   <div class="card" id="updateCard">
     <h3>检查更新 <span class="tip" id="updTip">自动检测</span></h3>
     <div class="upd-check" id="updState">启动时自动检查 GitHub 上的新版本</div>
@@ -790,7 +772,7 @@ if (typeof Native === 'undefined') {
     var tasks = [];
     return {
       config: function () {
-        return JSON.stringify({ threads: 8, maxTask: 2, qn: 80, danmaku: false, autoSave: true, cookie: '', isLogin: false, uname: '', face: '', version: '1.0.0', versionCode: 1 });
+        return JSON.stringify({ threads: 8, maxTask: 2, qn: 80, danmaku: false, autoSave: true, isLogin: false, uname: '', face: '', version: '1.0.0', versionCode: 1 });
       },
       login: function () { toast('真机上会打开 B 站登录页'); },
       openUrl: function (u) { toast('浏览器打开 ' + u); },
@@ -924,7 +906,7 @@ function sync(method) {
 ============================================================ */
 var S = {
   tab: 'parse',
-  cfg: { threads: 8, maxTask: 2, qn: 80, danmaku: false, autoSave: true, cookie: '' },
+  cfg: { threads: 8, maxTask: 2, qn: 80, danmaku: false, autoSave: true },
   parsed: null,
   qnList: null,     // 当前视频真实可选的清晰度（接口返回），null 表示还没拿到
   sizes: {},        // 当前解析对象：qn -> { loading | ok, bytes, abytes, vbps, abps, dur, need }
@@ -2125,10 +2107,16 @@ var LIMIT = { threads: [1, 16], maxTask: [1, 4] };
 /* 更新日志：新版本往下加一条，v 必须和 build.gradle 的 versionName 一致（首页/日志里的"当前"靠它对齐） */
 var CHANGELOG = [
   {
+    v: '1.3.0', d: '2026-12-18', items: [
+      '新增：启动动画——从桌面打开应用时，白底中央显示粉色电视矢量图标，箭头向下滑出电视，视角随即加速穿过空电视内屏，平滑进入应用（从分享进入时不播放）',
+      '更换：应用图标改为粉色电视 + 下载箭头的矢量图形，透明背景、只显示图形本身',
+      '移除：设置页「手动填 Cookie」入口，登录仅保留扫码登录与一键登录；保存设置不再触碰登录凭据'
+    ]
+  },
+  {
     v: '1.2.1', d: '2026-12-18', items: [
       '新增：自动检测更新——启动时静默检查 GitHub Releases 上的新版本（6 小时内最多一次），发现新版本后弹窗显示更新说明，可选择「前往下载」「忽略此版本」或「稍后」',
-      '新增：设置页「检查更新」卡片，显示当前版本与状态，可随时手动检查（不受自动检查节流与忽略列表限制）',
-      '内部开发版不提示更新；检测请求只读取公开的发布信息，不携带 Cookie 或账号信息'
+      '新增：设置页「检查更新」卡片，显示当前版本与状态，可随时手动检查（不受自动检查节流与忽略列表限制）'
     ]
   },
   {
@@ -2201,7 +2189,7 @@ function syncCfg() {
   var c = S.cfg;
   Native.saveConfig(JSON.stringify({
     threads: c.threads, maxTask: c.maxTask, qn: c.qn,
-    danmaku: !!c.danmaku, autoSave: !!c.autoSave, cookie: c.cookie || ''
+    danmaku: !!c.danmaku, autoSave: !!c.autoSave
   }));
 }
 
@@ -2215,7 +2203,6 @@ function renderSetting() {
   $$('.switch[data-k]').forEach(function (sw) {
     sw.classList.toggle('on', !!c[sw.dataset.k]);
   });
-  $('#cookie').value = c.cookie || '';
   if (!_upd && $('#updState') && c.version) {
     $('#updState').innerHTML = '当前版本 <b>' + esc(verLabel(c.version))
       + '</b> · 启动时自动检查 GitHub 上的新版本';
@@ -2391,7 +2378,6 @@ async function pollQR() {
       S.cfg.isLogin = true;
       S.cfg.uname = nav.uname || '';
       S.cfg.face = nav.face || '';
-      S.cfg.cookie = r.cookie || '';
       st.className = 'qrstatus ok';
       st.textContent = '已登录' + (nav.uname ? '：' + nav.uname : '');
       renderSetting();
@@ -2565,7 +2551,6 @@ window.__loginDone = function () {
     S.cfg.isLogin = !!c.isLogin;
     S.cfg.uname = c.uname || '';
     S.cfg.face = c.face || '';
-    S.cfg.cookie = c.cookie || '';
   }
   renderSetting();
   resetSizeProbe();
@@ -2633,29 +2618,6 @@ $('#overlay').addEventListener('click', function (e) {
   if (e.target.id === 'overlay') closeOverlay($('#overlay'));
 });
 
-$('#cookie').addEventListener('change', async function () {
-  S.cfg.cookie = this.value.trim();
-  syncCfg();
-  if (!S.cfg.cookie) {
-    S.cfg.isLogin = false;
-    renderSetting();
-    toast('已清空');
-    return;
-  }
-  toast('校验中…');
-  var r = await call('refreshUser');
-  if (r && r.isLogin) {
-    S.cfg.isLogin = true;
-    S.cfg.uname = r.uname || '';
-    S.cfg.face = r.face || '';
-    toast('Cookie 有效' + (r.uname ? '：' + r.uname : ''));
-  } else {
-    S.cfg.isLogin = false;
-    toast('Cookie 无效或已过期');
-  }
-  renderSetting();
-});
-
 /* ============================================================
    启动
 ============================================================ */
@@ -2664,14 +2626,14 @@ $('#cookie').addEventListener('change', async function () {
   if (c) {
     S.cfg = {
       threads: c.threads, maxTask: c.maxTask, qn: c.qn,
-      danmaku: c.danmaku, autoSave: c.autoSave, cookie: c.cookie || '',
+      danmaku: c.danmaku, autoSave: c.autoSave,
       isLogin: !!c.isLogin, uname: c.uname || '', face: c.face || '',
       version: c.version || '', versionCode: c.versionCode || ''
     };
     if (c.version) $('#ver').textContent = fmtVer(c.version);
   }
   renderSetting();
-  // 有 Cookie 但没昵称（比如手动填的），后台补一次
+  // 有登录态但没昵称，后台补一次
   if (S.cfg.isLogin && !S.cfg.uname) {
     call('refreshUser').then(function (r) {
       if (r && r.isLogin) {

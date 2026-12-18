@@ -17,6 +17,8 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.view.animation.DecelerateInterpolator;
+import android.widget.FrameLayout;
 import android.widget.Toast;
 
 import org.json.JSONArray;
@@ -27,6 +29,12 @@ public class MainActivity extends android.app.Activity {
     private WebView web;
     private DownloadManager dm;
     private PowerManager.WakeLock wake;
+
+    // 启动动画
+    private SplashView splash;
+    private boolean pageReady = false;
+    private boolean pendingReveal = false;
+    private boolean revealed = false;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -56,7 +64,13 @@ public class MainActivity extends android.app.Activity {
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         s.setCacheMode(WebSettings.LOAD_NO_CACHE);
         s.setTextZoom(100);
-        web.setWebViewClient(new WebViewClient());
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                pageReady = true;
+                if (pendingReveal && !revealed) revealApp();
+            }
+        });
         web.setWebChromeClient(new WebChromeClient() {
             @Override
             public boolean onConsoleMessage(ConsoleMessage m) {
@@ -69,7 +83,33 @@ public class MainActivity extends android.app.Activity {
             }
         });
         web.addJavascriptInterface(new Bridge(), "Native");
-        setContentView(web);
+
+        // 冷启动（从桌面图标进入）播放启动动画；从分享进入或恢复重建时直接进应用
+        final boolean showSplash = savedInstanceState == null
+                && (getIntent() == null || getIntent().getAction() == null
+                || Intent.ACTION_MAIN.equals(getIntent().getAction()));
+        if (showSplash) {
+            web.setAlpha(0f);
+            web.setScaleX(1.06f);
+            web.setScaleY(1.06f);
+        }
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(0xFFFFFFFF);
+        root.addView(web, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        if (showSplash) {
+            splash = new SplashView(this);
+            splash.setClickable(true);                 // 动画期间挡住对 WebView 的触摸
+            splash.setListener(new SplashView.Listener() {
+                @Override
+                public void onSplashAnimationEnd() {
+                    runOnUiThread(MainActivity.this::onSplashAnimDone);
+                }
+            });
+            root.addView(splash, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        }
+        setContentView(root);
         web.loadUrl("file:///android_asset/index.html");
 
         // 从 B 站「分享」进来
@@ -80,6 +120,37 @@ public class MainActivity extends android.app.Activity {
                 AppLog.i("Share", "收到分享文本，长度 " + (pendingText == null ? 0 : pendingText.length()));
             }
         } catch (Exception ignored) {}
+    }
+
+    private void onSplashAnimDone() {
+        AppLog.i("Splash", "启动动画结束");
+        if (pageReady) {
+            revealApp();
+        } else {
+            pendingReveal = true;
+            // 兜底：页面加载异常也不能一直停在白屏
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                if (!revealed) revealApp();
+            }, 1800);
+        }
+    }
+
+    private void revealApp() {
+        if (revealed || splash == null) return;
+        revealed = true;
+        pendingReveal = false;
+        AppLog.i("Splash", "穿过电视进入应用");
+        web.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(320)
+                .setInterpolator(new DecelerateInterpolator(1.6f)).start();
+        splash.animate().alpha(0f).setDuration(300).start();
+        splash.postDelayed(() -> {
+            try {
+                if (splash != null && splash.getParent() instanceof FrameLayout) {
+                    ((FrameLayout) splash.getParent()).removeView(splash);
+                }
+            } catch (Exception ignored) {}
+            splash = null;
+        }, 330);
     }
 
     private String pendingText = "";
@@ -209,7 +280,7 @@ public class MainActivity extends android.app.Activity {
                 JSONObject o = new JSONObject(cfgJson);
                 dm.saveConfig(o.optInt("threads", 8), o.optInt("maxTask", 2),
                         o.optInt("qn", 80), o.optBoolean("danmaku", false),
-                        o.optBoolean("autoSave", true), o.optString("cookie", ""));
+                        o.optBoolean("autoSave", true));
             } catch (Exception ignored) {}
         }
 

@@ -164,17 +164,14 @@ public class DownloadManager {
         } catch (Exception ignored) {}
     }
 
-    public void saveConfig(int th, int mt, int q, boolean dm, boolean as, String ck) {
+    public void saveConfig(int th, int mt, int q, boolean dm, boolean as) {
         threads = Math.max(1, Math.min(16, th));
         maxTask = Math.max(1, Math.min(4, mt));
         qn = q;
         danmaku = dm;
         autoSave = as;
-        cookie = ck == null ? "" : ck.trim();
-        BiliApi.cookie = cookie;
         sp.edit().putInt("threads", threads).putInt("maxTask", maxTask).putInt("qn", qn)
-                .putBoolean("danmaku", danmaku).putBoolean("autoSave", autoSave)
-                .putString("cookie", cookie).apply();
+                .putBoolean("danmaku", danmaku).putBoolean("autoSave", autoSave).apply();
         ExecutorService old = pool;
         pool = Executors.newFixedThreadPool(maxTask);
         old.shutdown();
@@ -191,7 +188,6 @@ public class DownloadManager {
             o.put("qnName", BiliApi.qualityName(qn));
             o.put("danmaku", danmaku);
             o.put("autoSave", autoSave);
-            o.put("cookie", cookie);
             o.put("isLogin", BiliApi.hasLogin());
             o.put("uname", uname);
             o.put("face", face);
