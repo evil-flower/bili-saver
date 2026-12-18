@@ -399,6 +399,21 @@ public class MainActivity extends android.app.Activity {
             }).start();
         }
 
+        /** 检查更新（manual=1 为手动检查，忽略节流与忽略列表） */
+        @JavascriptInterface
+        public void checkUpdate(String id, String manual) {
+            new Thread(() -> {
+                boolean m = "1".equals(manual) || "true".equals(manual);
+                cb(id, UpdateChecker.check(MainActivity.this, m).toString());
+            }).start();
+        }
+
+        /** 忽略某个版本（自动检查时不再提示） */
+        @JavascriptInterface
+        public void skipUpdate(String version) {
+            UpdateChecker.skip(MainActivity.this, version);
+        }
+
         @JavascriptInterface
         public String pendingText() {
             String t = pendingText == null ? "" : pendingText;

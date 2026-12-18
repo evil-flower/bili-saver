@@ -481,10 +481,17 @@
   .overlay.center{align-items:center;justify-content:center;padding:24px}
   .qrsheet{background:#fff;border-radius:18px;padding:22px 20px 18px;width:100%;max-width:330px;
            text-align:center}
-  #qrOverlay.on .qrsheet,#confirmOverlay.on .qrsheet{animation:popIn .34s var(--springy) both}
-  #qrOverlay.closing .qrsheet,#confirmOverlay.closing .qrsheet{animation:popOut .2s var(--ease-io) both}
+  #qrOverlay.on .qrsheet,#confirmOverlay.on .qrsheet,#updateOverlay.on .qrsheet{animation:popIn .34s var(--springy) both}
+  #qrOverlay.closing .qrsheet,#confirmOverlay.closing .qrsheet,#updateOverlay.closing .qrsheet{animation:popOut .2s var(--ease-io) both}
   .qrsheet.confirm{max-width:300px;padding:22px 20px 18px}
   .cf-title{font-size:16px;font-weight:600;color:var(--text)}
+  .qrsheet.update{max-width:340px;text-align:left;padding:22px 20px 18px}
+  .upd-sub{font-size:12px;color:var(--sub);margin-top:6px;line-height:1.6}
+  .upd-notes{max-height:200px;overflow:auto;-webkit-overflow-scrolling:touch;background:#F7F7F9;
+             border-radius:12px;padding:10px 12px;margin:12px 0 14px;font-size:12.5px;line-height:1.75;
+             color:#61666D;white-space:pre-wrap;word-break:break-word}
+  .upd-check{font-size:12px;color:var(--sub);margin-top:0;line-height:1.7}
+  .upd-check b{color:var(--text)}
   @keyframes popIn{from{opacity:0;transform:scale(.88) translateY(12px)}to{opacity:1;transform:none}}
   @keyframes popOut{from{opacity:1;transform:none}to{opacity:0;transform:scale(.94)}}
   @keyframes pop{from{transform:scale(.94);opacity:.4}to{transform:scale(1);opacity:1}}
@@ -606,6 +613,12 @@
       一般不用管，上面的登录方式会自动写入。要手动填的话：电脑浏览器登录 b 站 → F12 → Application → Cookies → 复制 <b>SESSDATA</b>。<br>
       内容已用星号遮挡，避免录屏 / 截图时泄露账号登录态。
     </div>
+  </div>
+
+  <div class="card" id="updateCard">
+    <h3>检查更新 <span class="tip" id="updTip">自动检测</span></h3>
+    <div class="upd-check" id="updState">启动时自动检查 GitHub 上的新版本</div>
+    <button class="btn" id="btnCheckUpdate" style="width:100%;margin-top:12px">检查更新</button>
   </div>
 
   <div class="card" id="aboutCard" onclick="openAbout()">
@@ -753,6 +766,19 @@
   </div>
 </div>
 
+<div class="overlay center" id="updateOverlay">
+  <div class="qrsheet update">
+    <div class="cf-title" id="updTitle">发现新版本</div>
+    <div class="upd-sub" id="updSub"></div>
+    <div class="upd-notes" id="updNotes" style="display:none"></div>
+    <button class="btn primary" id="updDownload" style="width:100%">前往下载</button>
+    <div style="display:flex;gap:10px;margin-top:10px">
+      <button class="btn sm" id="updSkip" style="flex:1">忽略此版本</button>
+      <button class="btn sm" id="updLater" style="flex:1">稍后</button>
+    </div>
+  </div>
+</div>
+
 <script src="qrcode.min.js"></script>
 <script>
 /* ============================================================
@@ -856,7 +882,21 @@ if (typeof Native === 'undefined') {
             bytes: 8132, lines: 42
           }));
         }, 250);
-      }
+      },
+      checkUpdate: function (id, manual) {
+        setTimeout(function () {
+          window.__cb(id, JSON.stringify({
+            ok: true, hasUpdate: true, current: '1.0.0', latest: '1.3.0', tag: 'v1.3.0',
+            name: 'bili-saver v1.3.0',
+            notes: '- 新增：启动时自动检测新版本，发现新版本弹窗提示\n- 优化：检查更新支持手动触发\n- 修复：若干已知问题',
+            url: 'https://github.com/evil-flower/bili-saver/releases/tag/v1.3.0',
+            apk: 'https://github.com/evil-flower/bili-saver/releases/download/v1.3.0/app-release.apk',
+            apkName: 'app-release.apk', size: 205000, publishedAt: '2026-12-20T10:00:00Z',
+            dev: false, skip: false
+          }));
+        }, 300);
+      },
+      skipUpdate: function () {}
     };
   })();
 }
@@ -1458,6 +1498,7 @@ window.__back = function () {
   if ($('#aboutPage').classList.contains('on')) { closeAbout(); return; }
   if ($('#overlay').classList.contains('on')) { closeOverlay($('#overlay')); return; }
   if ($('#qrOverlay').classList.contains('on')) { closeOverlay($('#qrOverlay')); qrStop(); return; }
+  if ($('#updateOverlay').classList.contains('on')) { closeOverlay($('#updateOverlay')); return; }
   if ($('#confirmOverlay').classList.contains('on')) { closeConfirm(); return; }
   if (S.tab !== 'parse') { go('parse'); return; }
   Native.finish();
@@ -2084,6 +2125,13 @@ var LIMIT = { threads: [1, 16], maxTask: [1, 4] };
 /* 更新日志：新版本往下加一条，v 必须和 build.gradle 的 versionName 一致（首页/日志里的"当前"靠它对齐） */
 var CHANGELOG = [
   {
+    v: '1.2.1', d: '2026-12-18', items: [
+      '新增：自动检测更新——启动时静默检查 GitHub Releases 上的新版本（6 小时内最多一次），发现新版本后弹窗显示更新说明，可选择「前往下载」「忽略此版本」或「稍后」',
+      '新增：设置页「检查更新」卡片，显示当前版本与状态，可随时手动检查（不受自动检查节流与忽略列表限制）',
+      '内部开发版不提示更新；检测请求只读取公开的发布信息，不携带 Cookie 或账号信息'
+    ]
+  },
+  {
     v: '1.2.0', d: '2026-12-17', items: [
       '修复：同时属于 UP 主合集的多 P 视频，现在会展开该视频自己的各个分 P（原来在合集里只显示为一条、只能下载第一个）',
       '修复：老接口多段 durl 视频完整下载并拼接（原来只取第一段）',
@@ -2168,6 +2216,10 @@ function renderSetting() {
     sw.classList.toggle('on', !!c[sw.dataset.k]);
   });
   $('#cookie').value = c.cookie || '';
+  if (!_upd && $('#updState') && c.version) {
+    $('#updState').innerHTML = '当前版本 <b>' + esc(verLabel(c.version))
+      + '</b> · 启动时自动检查 GitHub 上的新版本';
+  }
   renderLogin();
   renderLog();
 }
@@ -2407,6 +2459,92 @@ $('#btnLogout').addEventListener('click', function () {
       if (Native.logout) Native.logout();
     });
 });
+
+/* ---------------- 检查更新 ---------------- */
+var _upd = null;            // 最近一次检测结果
+
+function verLabel(v) {
+  v = v == null ? '' : String(v);
+  if (/^dev\./.test(v)) return fmtVer(v);
+  return v ? ('v' + v.replace(/^v/i, '')) : '';
+}
+
+function updateState(r) {
+  if (!r || !r.ok) return;
+  var tip = $('#updTip'), st = $('#updState');
+  if (!st) return;
+  var cur = verLabel(r.current);
+  if (r.hasUpdate) {
+    if (tip) tip.textContent = '有新版本';
+    st.innerHTML = '发现新版本 <b style="color:var(--pink)">' + esc(verLabel(r.latest)) + '</b>'
+      + '（当前 ' + esc(cur) + '）';
+  } else {
+    if (tip) tip.textContent = '自动检测';
+    st.innerHTML = '当前版本 <b>' + esc(cur) + '</b> · 已是最新';
+  }
+}
+
+function showUpdateDialog(r) {
+  _upd = r;
+  $('#updTitle').textContent = '发现新版本 ' + verLabel(r.latest);
+  $('#updSub').textContent = '当前版本 ' + verLabel(r.current)
+    + (r.publishedAt ? ' · 发布于 ' + String(r.publishedAt).slice(0, 10) : '');
+  var notes = String(r.notes || '').trim();
+  var nEl = $('#updNotes');
+  if (notes) { nEl.textContent = notes; nEl.style.display = 'block'; }
+  else { nEl.style.display = 'none'; }
+  openOverlay($('#updateOverlay'));
+}
+
+function checkUpdate(auto) {
+  return call('checkUpdate', auto ? 0 : 1).then(function (r) {   // 1 = 手动检查（后端不做节流）
+    updateState(r);
+    if (!r || !r.ok) {
+      if (!auto) toast((r && r.msg) || '检查更新失败');
+      return r;
+    }
+    if (r.hasUpdate) {
+      showUpdateDialog(r);
+      return r;
+    }
+    if (!auto) {
+      if (r.dev) toast('当前为内部开发版，无需更新');
+      else toast('已是最新版本 ' + verLabel(r.latest || r.current));
+    }
+    return r;
+  }).catch(function () {
+    if (!auto) toast('检查更新失败');
+  });
+}
+
+$('#btnCheckUpdate').addEventListener('click', function () {
+  var b = this;
+  if (b.disabled) return;
+  b.disabled = true;
+  var old = b.textContent;
+  b.textContent = '正在检查…';
+  Promise.resolve(checkUpdate(false)).then(function () {
+    b.disabled = false;
+    b.textContent = old;
+  });
+});
+
+$('#updDownload').addEventListener('click', function () {
+  var url = (_upd && _upd.url) || 'https://github.com/evil-flower/bili-saver/releases/latest';
+  closeOverlay($('#updateOverlay'));
+  if (Native.openUrl) Native.openUrl(url);
+});
+$('#updSkip').addEventListener('click', function () {
+  if (_upd && _upd.latest && Native.skipUpdate) Native.skipUpdate(String(_upd.latest));
+  var v = _upd ? verLabel(_upd.latest) : '';
+  closeOverlay($('#updateOverlay'));
+  if (_upd) updateState({ ok: true, hasUpdate: false, current: _upd.current, dev: _upd.dev });
+  toast('已忽略 ' + (v || '此版本'));
+});
+$('#updLater').addEventListener('click', function () { closeOverlay($('#updateOverlay')); });
+$('#updateOverlay').addEventListener('click', function (e) {
+  if (e.target.id === 'updateOverlay') closeOverlay($('#updateOverlay'));
+});
 $('#btnRefresh').addEventListener('click', async function () {
   var r = await call('refreshUser');
   if (r && r.isLogin) {
@@ -2545,6 +2683,9 @@ $('#cookie').addEventListener('change', async function () {
   }
   pollTasks();
   setInterval(pollTasks, 1000);
+
+  // 启动后自动检查 GitHub 上是否有新版本（6 小时内最多一次；静默，不打扰）
+  setTimeout(function () { checkUpdate(true); }, 1600);
 
   var shared = Native.pendingText ? Native.pendingText() : '';
   if (shared) window.__shared(shared);
