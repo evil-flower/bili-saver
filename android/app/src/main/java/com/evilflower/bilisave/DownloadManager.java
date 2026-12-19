@@ -92,6 +92,14 @@ public class DownloadManager {
         tmpDir = new File(ctx.getCacheDir(), "dl");
         //noinspection ResultOfMethodCallIgnored
         tmpDir.mkdirs();
+        // 进程重启后未完成任务不会恢复，缓存里遗留的半截文件 / 分片已无主：启动时清掉
+        File[] stale = tmpDir.listFiles();
+        if (stale != null) {
+            for (File f : stale) {
+                if (f != null) //noinspection ResultOfMethodCallIgnored
+                    f.delete();
+            }
+        }
         pool = Executors.newFixedThreadPool(Math.max(1, maxTask));
         restoreDone();
     }
@@ -293,7 +301,6 @@ public class DownloadManager {
         File vFile = new File(vPath);
         File aFile = new File(aPath);
         boolean separate = false;
-        List<File> durlTmp = new ArrayList<>();
         String outExt = ".mp4";
         t.files.clear();
         try {
@@ -318,7 +325,17 @@ public class DownloadManager {
             if (t.note != null && t.note.length() > 0) AppLog.i("Task", t.id + " " + t.note);
 
             Fetcher.Cancel cc = () -> t.cancelled;
-            Fetcher.Progress pg = n -> t.done += n;
+            // 分段线程会并发回调 pg：用 AtomicLong 累加，续传补报的字节不计入测速
+            final java.util.concurrent.atomic.AtomicLong acc = new java.util.concurrent.atomic.AtomicLong(0);
+            Fetcher.Progress pg = new Fetcher.Progress() {
+                public void add(long n) {
+                    t.done = acc.addAndGet(n);
+                }
+                public void resume(long n) {
+                    t.done = acc.addAndGet(n);
+                    t.lastDone += n;
+                }
+            };
 
             String durl = stream.optString("durl");
             JSONArray segs = stream.optJSONArray("segments");
@@ -351,7 +368,6 @@ public class DownloadManager {
                     JSONObject so = segs.getJSONObject(i);
                     File sf = new File(tmpDir, t.id + "_seg" + i + outExt);
                     segFiles.add(sf);
-                    durlTmp.add(sf);
                     fetch(so.optString("url"), so.optJSONArray("backups"), sf,
                             BiliApi.REF_VIDEO, pg, cc);
                 }
@@ -461,15 +477,26 @@ public class DownloadManager {
             t.speed = 0;
         } finally {
             t.running = false;
-            if (vFile.exists()) //noinspection ResultOfMethodCallIgnored
-                vFile.delete();
-            if (aFile.exists()) //noinspection ResultOfMethodCallIgnored
-                aFile.delete();
-            for (File sf : durlTmp) {
-                if (sf != null && sf.exists()) //noinspection ResultOfMethodCallIgnored
-                    sf.delete();
-            }
+            // 成功：清掉该任务的全部临时文件（视频 / 音频 / 分片 / 中间文件）
+            // 失败或取消：保留断点文件（.tmp / .partN 等），重试时由 Fetcher 续传；删除 / 清空任务时再清
+            if ("done".equals(t.status)) cleanupTmp(t);
             if (!hasActiveWork()) DownloadService.stop(ctx);
+        }
+    }
+
+    /** 删除任务在缓存目录里的全部临时文件（含 .tmp / .partN 分片） */
+    private void cleanupTmp(Task t) {
+        if (t == null || tmpDir == null) return;
+        File[] fs = tmpDir.listFiles();
+        if (fs == null) return;
+        String p1 = t.id + "_", p2 = t.id + ".";
+        for (File f : fs) {
+            if (f == null) continue;
+            String n = f.getName();
+            if (n.startsWith(p1) || n.startsWith(p2)) {
+                //noinspection ResultOfMethodCallIgnored
+                f.delete();
+            }
         }
     }
 
@@ -486,8 +513,7 @@ public class DownloadManager {
         Exception last = null;
         for (String u : urls) {
             try {
-                if (dest.exists()) //noinspection ResultOfMethodCallIgnored
-                    dest.delete();
+                // 不再预先删 dest：已有的 .tmp / .partN / 完整文件都会被 Fetcher 用于续传
                 Fetcher.download(u, dest, referer, threads, pg, cc);
                 if (dest.length() > 0) return;
             } catch (Exception e) {
@@ -633,13 +659,14 @@ public class DownloadManager {
     public void retry(String id) {
         Task t = tasks.get(id);
         if (t == null || t.running) return;
-        AppLog.i("Task", "重试 " + id);
+        AppLog.i("Task", "重试 " + id + "（断点文件保留，已下载的部分会续传）");
         t.cancelled = false;
         t.done = 0;
         t.total = 0;
         t.error = "";
         t.speed = 0;
         t.lastDone = 0;
+        t.lastTime = System.currentTimeMillis();
         submit(t);
         DownloadService.start(ctx);
     }
@@ -652,6 +679,7 @@ public class DownloadManager {
             return;
         }
         tasks.remove(id);
+        cleanupTmp(t);
         persistDone();
     }
 
@@ -706,6 +734,7 @@ public class DownloadManager {
             }
             if (failed == 0) {
                 tasks.remove(id);
+                cleanupTmp(t);
             } else {
                 t.files.clear();
                 t.files.addAll(remaining);
@@ -769,7 +798,10 @@ public class DownloadManager {
             if (!t.running && ("done".equals(t.status) || "cancel".equals(t.status)
                     || "error".equals(t.status))) del.add(t.id);
         }
-        for (String d : del) tasks.remove(d);
+        for (String d : del) {
+            Task t = tasks.remove(d);
+            cleanupTmp(t);
+        }
         persistDone();
     }
 

@@ -2,12 +2,15 @@ package com.evilflower.bilisave;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
+import android.provider.Settings;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
@@ -24,6 +27,12 @@ import android.widget.Toast;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+
 public class MainActivity extends android.app.Activity {
 
     private WebView web;
@@ -35,6 +44,10 @@ public class MainActivity extends android.app.Activity {
     private boolean pageReady = false;
     private boolean pendingReveal = false;
     private boolean revealed = false;
+    // 剪贴板自动识别
+    private String lastClipText = "";
+    private String pendingClip = null;
+    private long ignoreClipboardUntil = 0;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -69,6 +82,13 @@ public class MainActivity extends android.app.Activity {
             public void onPageFinished(WebView view, String url) {
                 pageReady = true;
                 if (pendingReveal && !revealed) revealApp();
+                if (pendingClip != null) {
+                    String pc = pendingClip;
+                    pendingClip = null;
+                    deliverClip(pc);
+                } else {
+                    checkClipboard();
+                }
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
@@ -118,8 +138,54 @@ public class MainActivity extends android.app.Activity {
             if (it != null && Intent.ACTION_SEND.equals(it.getAction())) {
                 pendingText = it.getStringExtra(Intent.EXTRA_TEXT);
                 AppLog.i("Share", "收到分享文本，长度 " + (pendingText == null ? 0 : pendingText.length()));
+                ignoreClipboardUntil = System.currentTimeMillis() + 2500;   // 分享进入优先，别被旧剪贴板抢走
             }
         } catch (Exception ignored) {}
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) checkClipboard();       // 回到前台拿到焦点时读一次剪贴板
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        try {
+            if (web != null) web.postDelayed(this::checkClipboard, 350);
+        } catch (Exception ignored) {}
+    }
+
+    /** 读取系统剪贴板文本交给页面识别（Android 10+ 仅前台有焦点时可读） */
+    private void checkClipboard() {
+        try {
+            if (System.currentTimeMillis() < ignoreClipboardUntil) return;
+            ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (cm == null || !cm.hasPrimaryClip()) return;
+            ClipData cd = cm.getPrimaryClip();
+            if (cd == null || cd.getItemCount() == 0) return;
+            CharSequence cs = cd.getItemAt(0).coerceToText(this);
+            if (cs == null) return;
+            String text = cs.toString().trim();
+            if (text.length() == 0 || text.length() > 2000) return;
+            if (text.equals(lastClipText)) return;
+            lastClipText = text;
+            if (web == null || !pageReady) {
+                pendingClip = text;
+                return;
+            }
+            deliverClip(text);
+        } catch (Exception ignored) {}
+    }
+
+    private void deliverClip(String text) {
+        final String js = "window.__clipboard&&window.__clipboard(" + JSONObject.quote(text) + ")";
+        runOnUiThread(() -> {
+            try {
+                if (web != null) web.evaluateJavascript(js, null);
+            } catch (Exception ignored) {}
+        });
     }
 
     private void onSplashAnimDone() {
@@ -199,6 +265,7 @@ public class MainActivity extends android.app.Activity {
         if (intent != null && Intent.ACTION_SEND.equals(intent.getAction())) {
             pendingText = intent.getStringExtra(Intent.EXTRA_TEXT);
             AppLog.i("Share", "收到分享文本，长度 " + (pendingText == null ? 0 : pendingText.length()));
+            ignoreClipboardUntil = System.currentTimeMillis() + 2500;
             if (web != null && pendingText != null) {
                 web.evaluateJavascript("window.__shared&&window.__shared("
                         + JSONObject.quote(pendingText) + ")", null);
@@ -546,6 +613,102 @@ public class MainActivity extends android.app.Activity {
             UpdateChecker.skip(MainActivity.this, version);
         }
 
+        // ---------------------------------------------------------------- 应用内下载更新 + 系统安装
+
+        /** 下载新版本 APK 到 cache/update/（先试 url，失败再试服务器备用地址；支持 .part 续传） */
+        @JavascriptInterface
+        public void downloadUpdate(String id, String url, String fallback, String name) {
+            new Thread(() -> {
+                JSONObject res = new JSONObject();
+                try {
+                    String fn = safeUpdateName(name);
+                    File dir = updateDir();
+                    File out = new File(dir, fn);
+                    File tmp = new File(dir, fn + ".part");
+                    File[] olds = dir.listFiles();
+                    if (olds != null) {
+                        for (File o : olds) {
+                            if (o != null && !o.getName().equals(fn) && !o.getName().equals(fn + ".part")) {
+                                //noinspection ResultOfMethodCallIgnored
+                                o.delete();
+                            }
+                        }
+                    }
+                    Exception last = null;
+                    boolean ok = false;
+                    String[] urls = {url, fallback};
+                    for (String u : urls) {
+                        if (u == null || u.length() == 0) continue;
+                        try {
+                            downloadUpdateFile(u, tmp);
+                            if (out.exists()) //noinspection ResultOfMethodCallIgnored
+                                out.delete();
+                            if (!tmp.renameTo(out)) throw new Exception("保存安装包失败");
+                            ok = true;
+                            break;
+                        } catch (Exception e) {
+                            last = e;
+                            AppLog.w("UpdateDl", "下载失败: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
+                        }
+                    }
+                    if (!ok) throw last != null ? last : new Exception("下载失败");
+                    res.put("ok", true);
+                    res.put("name", fn);
+                    res.put("bytes", out.length());
+                    AppLog.i("UpdateDl", "更新包下载完成 " + fn + " (" + out.length() + " B)");
+                } catch (Exception e) {
+                    try {
+                        res.put("ok", false);
+                        res.put("msg", e.getMessage() == null ? "下载失败" : e.getMessage());
+                    } catch (Exception ignored) {}
+                }
+                cb(id, res.toString());
+            }).start();
+        }
+
+        /** 下载完成：请求系统安装器安装新版本（无「安装未知应用」权限时先跳到授权页） */
+        @JavascriptInterface
+        public void installUpdate(String id, String name) {
+            runOnUiThread(() -> {
+                JSONObject res = new JSONObject();
+                try {
+                    String fn = safeUpdateName(name);
+                    File f = new File(updateDir(), fn);
+                    if (!f.isFile() || f.length() == 0) {
+                        res.put("ok", false);
+                        res.put("msg", "安装包不存在，请重新下载");
+                        cb(id, res.toString());
+                        return;
+                    }
+                    if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+                        Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                Uri.parse("package:" + getPackageName()));
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(i);
+                        res.put("ok", false);
+                        res.put("needPermission", true);
+                        res.put("msg", "请允许本应用安装未知应用后，再点一次「安装更新」");
+                        cb(id, res.toString());
+                        return;
+                    }
+                    Intent i = new Intent(Intent.ACTION_VIEW);
+                    i.setDataAndType(Uri.parse("content://" + UpdateProvider.AUTHORITY + "/" + fn),
+                            "application/vnd.android.package-archive");
+                    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                    AppLog.i("UpdateDl", "已启动系统安装器 " + fn + " (" + f.length() + " B)");
+                    res.put("ok", true);
+                } catch (Exception e) {
+                    try {
+                        res.put("ok", false);
+                        res.put("msg", "无法启动系统安装器");
+                    } catch (Exception ignored) {}
+                    AppLog.w("UpdateDl", "启动安装失败: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
+                }
+                cb(id, res.toString());
+            });
+        }
+
         @JavascriptInterface
         public String pendingText() {
             String t = pendingText == null ? "" : pendingText;
@@ -567,6 +730,81 @@ public class MainActivity extends android.app.Activity {
             }
             return arr.toString();
         }
+    }
+
+    // ---------------------------------------------------------------- 应用内更新下载辅助
+
+    private File updateDir() {
+        File d = new File(getCacheDir(), "update");
+        if (!d.isDirectory()) //noinspection ResultOfMethodCallIgnored
+            d.mkdirs();
+        return d;
+    }
+
+    private static String safeUpdateName(String name) {
+        String s = name == null ? "" : name.replaceAll("[^A-Za-z0-9._-]", "_");
+        if (s.startsWith(".")) s = "u" + s;
+        if (s.length() == 0 || s.equalsIgnoreCase("u.apk")) s = "update.apk";
+        if (!s.toLowerCase().endsWith(".apk")) s = s + ".apk";
+        return s;
+    }
+
+    private void notifyUpdProgress(long done, long total) {
+        final String js = "window.__updProgress&&window.__updProgress(" + done + "," + total + ")";
+        runOnUiThread(() -> {
+            try {
+                if (web != null) web.evaluateJavascript(js, null);
+            } catch (Exception ignored) {}
+        });
+    }
+
+    /** 下载一个更新包到 tmp（支持断点续传），完成后由调用方改名为正式文件 */
+    private void downloadUpdateFile(String url, File tmp) throws Exception {
+        long have = tmp.isFile() ? tmp.length() : 0;
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setConnectTimeout(15000);
+        c.setReadTimeout(30000);
+        c.setInstanceFollowRedirects(true);
+        c.setRequestProperty("User-Agent", "bili-saver/" + UpdateChecker.currentVersion(this));
+        c.setRequestProperty("Accept", "*/*");
+        if (have > 0) c.setRequestProperty("Range", "bytes=" + have + "-");
+        int code = c.getResponseCode();
+        boolean append;
+        if (code == 206 && have > 0) {
+            append = true;
+        } else if (code == 200) {
+            append = false;
+            have = 0;
+        } else {
+            c.disconnect();
+            throw new Exception("HTTP " + code);
+        }
+        long clen = c.getContentLengthLong();
+        long all = clen > 0 ? (append ? have + clen : clen) : 0;
+        InputStream in = c.getInputStream();
+        FileOutputStream fos = new FileOutputStream(tmp, append);
+        byte[] buf = new byte[64 * 1024];
+        int n;
+        long done = append ? have : 0;
+        long lastNotify = 0;
+        try {
+            while ((n = in.read(buf)) > 0) {
+                fos.write(buf, 0, n);
+                done += n;
+                long now = System.currentTimeMillis();
+                if (now - lastNotify > 180) {
+                    lastNotify = now;
+                    notifyUpdProgress(done, all);
+                }
+            }
+            fos.flush();
+        } finally {
+            try { fos.close(); } catch (Exception ignored) {}
+            try { in.close(); } catch (Exception ignored) {}
+            c.disconnect();
+        }
+        if (all > 0 && done < all) throw new Exception("下载未完成");
+        notifyUpdProgress(done, all > 0 ? all : done);
     }
 
     @Override

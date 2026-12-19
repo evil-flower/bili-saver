@@ -17,24 +17,41 @@ import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 
 /**
- * 检测 GitHub Releases 上是否有新版本。
+ * 检查是否有新版本。
  *
- * - 只读取公开的仓库发布信息（不发送 Cookie / 账号信息）
- * - 启动时自动检查：结果缓存 6 小时，避免每次启动都请求
- * - 手动检查：忽略节流；返回最新版本、更新说明、Release 页面与 APK 附件地址
- * - 与当前版本比较：SemVer 数值比较；内部开发版（dev.x.y）永远视为已领先，不提示更新
+ * 检查顺序：
+ *   1) 先查 GitHub Releases（api.github.com，原有方式）
+ *   2) GitHub 查不到 / 失败（网络不通、超时、非 200、解析失败等）时，
+ *      回退到自建更新服务器：http://47.104.82.215/bili-saver/update.json
+ * 更新服务器清单（update.json）格式：
+ *   {
+ *     "version": "1.4.0",
+ *     "tag": "v1.4.0",
+ *     "name": "bili-saver v1.4.0",
+ *     "notes": "- 新增：...\n- 修复：...",
+ *     "apk": "http://47.104.82.215/bili-saver/bili-saver-1.4.0.apk",   // 可写绝对地址或相对本目录的文件名
+ *     "apkName": "1.4.0.apk",
+ *     "size": 185967,
+ *     "publishedAt": "2026-12-18T09:38:57Z"
+ *   }
+ *
+ * - 只读取公开信息（不发送 Cookie / 账号信息）
+ * - 自动检查：每次启动都检查（无时间间隔限制）；用户点过「忽略此版本」的版本不再自动弹出，
+ *   其它情况（包括点「稍后」）下次启动会继续弹出；手动检查不受忽略列表限制
+ * - 版本大小：开发版默认低于所有正式版（例如 dev.0.6 < 1.4.0），所以开发版也能检查到并提示
+ *   最新的正式版更新，方便验证检查更新流程
  */
 public class UpdateChecker {
 
     public static final String REPO = "evil-flower/bili-saver";
     public static final String API_LATEST = "https://api.github.com/repos/" + REPO + "/releases/latest";
     public static final String RELEASES_PAGE = "https://github.com/" + REPO + "/releases/latest";
+    /** 自建更新服务器（GitHub 不可用时的回退源） */
+    public static final String SERVER_BASE = "http://47.104.82.215/bili-saver/";
+    public static final String SERVER_MANIFEST = SERVER_BASE + "update.json";
 
-    /** 自动检查最小间隔：6 小时 */
-    private static final long AUTO_INTERVAL_MS = 6 * 3600 * 1000L;
     private static final String PREF = "bilisave";
     private static final String KEY_SKIP = "update_skip_ver";
-    private static final String KEY_LAST = "update_last_check";
 
     private UpdateChecker() {}
 
@@ -59,32 +76,56 @@ public class UpdateChecker {
     }
 
     /**
-     * 检查更新。manual=true 为手动检查（不节流、不套用忽略列表）。
+     * 检查更新。manual=true 为手动检查（不套用忽略列表）；每次调用都会真正联网查询，没有时间间隔限制。
      * 返回 JSON：
      *   ok, hasUpdate, current, latest, tag, name, notes, url, apk, apkName, size,
-     *   publishedAt, dev, skip, throttle / msg
+     *   publishedAt, dev, skip, source(github / server / none) / msg
      */
     public static JSONObject check(Context ctx, boolean manual) {
-        JSONObject out = new JSONObject();
         SharedPreferences sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE);
         String cur = currentVersion(ctx);
         boolean dev = cur.startsWith("dev.");
-        try {
-            out.put("current", cur);
-            out.put("dev", dev);
-        } catch (Exception ignored) {}
 
-        long now = System.currentTimeMillis();
-        long last = sp.getLong(KEY_LAST, 0L);
-        if (!manual && last > 0 && now - last < AUTO_INTERVAL_MS) {
-            try {
-                out.put("ok", true);
-                out.put("hasUpdate", false);
-                out.put("throttle", true);
-            } catch (Exception ignored) {}
-            return out;
+        // 1) 先查 GitHub Releases
+        JSONObject gh = checkGitHub(cur, dev, manual, sp);
+        if (gh.optBoolean("ok", false)) {
+            try { gh.put("source", "github"); } catch (Exception ignored) {}
+            return gh;
         }
 
+        // 2) GitHub 查不到 / 失败 → 回退到自建更新服务器
+        AppLog.w("Update", "GitHub 检查失败（" + gh.optString("msg") + "），回退到更新服务器");
+        JSONObject sv = checkServer(cur, dev, manual, sp);
+        if (sv.optBoolean("ok", false)) {
+            try {
+                sv.put("source", "server");
+                sv.put("ghMsg", gh.optString("msg", ""));
+            } catch (Exception ignored) {}
+            return sv;
+        }
+
+        // 两个来源都失败
+        try {
+            sv.put("source", "none");
+            sv.put("ghMsg", gh.optString("msg", ""));
+            sv.put("serverMsg", sv.optString("msg", ""));
+            sv.put("msg", "检查更新失败：GitHub 与更新服务器均无法连接");
+        } catch (Exception ignored) {}
+        return sv;
+    }
+
+    static JSONObject base(String cur, boolean dev) {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("current", cur);
+            o.put("dev", dev);
+        } catch (Exception ignored) {}
+        return o;
+    }
+
+    /** 原有流程：GitHub Releases 最新发布 */
+    static JSONObject checkGitHub(String cur, boolean dev, boolean manual, SharedPreferences sp) {
+        JSONObject out = base(cur, dev);
         HttpURLConnection c = null;
         try {
             c = (HttpURLConnection) new URL(API_LATEST).openConnection();
@@ -100,16 +141,11 @@ public class UpdateChecker {
                 if (code == 404) msg = "暂未发布可检测的版本";
                 else if (code == 403 || code == 429) msg = "请求过于频繁，请稍后再试";
                 else msg = "检查失败（HTTP " + code + "）";
-                AppLog.w("Update", "检查更新失败: HTTP " + code);
-                sp.edit().putLong(KEY_LAST, now).apply();
-                out.put("ok", false);
-                out.put("msg", msg);
+                AppLog.w("Update", "检查更新失败(GitHub): HTTP " + code);
+                putErr(out, msg);
                 return out;
             }
-            InputStream in = c.getInputStream();
-            String body = readAll(in);
-            JSONObject d = new JSONObject(body);
-
+            JSONObject d = new JSONObject(readAll(c.getInputStream()));
             String tag = d.optString("tag_name", "");
             String latest = stripV(tag);
             String name = d.optString("name", "");
@@ -117,7 +153,6 @@ public class UpdateChecker {
             String url = d.optString("html_url", "");
             if (url.length() == 0) url = RELEASES_PAGE;
             String published = d.optString("published_at", "");
-
             String apk = "", apkName = "";
             long size = 0;
             JSONArray assets = d.optJSONArray("assets");
@@ -134,14 +169,107 @@ public class UpdateChecker {
                     }
                 }
             }
+            fillResult(out, cur, dev, manual, sp, latest, tag, name, notes,
+                    url, apk, apkName, size, published);
+            AppLog.i("Update", "检查更新(GitHub): 当前=" + cur + " 最新=" + latest
+                    + " 是否有更新=" + out.optBoolean("hasUpdate")
+                    + (out.optBoolean("skip") ? "（已忽略该版本）" : ""));
+            return out;
+        } catch (UnknownHostException e) {
+            AppLog.w("Update", "检查更新失败(GitHub): 无法联网");
+            putErr(out, "网络不可用，请检查网络后重试");
+        } catch (SocketTimeoutException e) {
+            AppLog.w("Update", "检查更新失败(GitHub): 连接超时");
+            putErr(out, "连接超时，请稍后重试");
+        } catch (Exception e) {
+            AppLog.w("Update", "检查更新失败(GitHub): " + e.getMessage());
+            putErr(out, "检查更新失败，请稍后重试");
+        } finally {
+            if (c != null) {
+                try { c.disconnect(); } catch (Exception ignored) {}
+            }
+        }
+        return out;
+    }
 
-            boolean numericCur = cur.length() > 0 && Character.isDigit(cur.charAt(0));
-            boolean newer = latest.length() > 0 && numericCur && compareVer(latest, cur) > 0;
+    /** 回退流程：自建更新服务器的 update.json 清单 */
+    static JSONObject checkServer(String cur, boolean dev, boolean manual, SharedPreferences sp) {
+        JSONObject out = base(cur, dev);
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(SERVER_MANIFEST).openConnection();
+            c.setConnectTimeout(6000);
+            c.setReadTimeout(8000);
+            c.setInstanceFollowRedirects(true);
+            c.setRequestProperty("User-Agent", "bili-saver/" + (cur.length() == 0 ? "unknown" : cur));
+            c.setRequestProperty("Accept", "application/json");
+            c.setRequestProperty("Cache-Control", "no-cache");
+            int code = c.getResponseCode();
+            if (code != 200) {
+                AppLog.w("Update", "更新服务器检查失败: HTTP " + code);
+                putErr(out, "更新服务器 HTTP " + code);
+                return out;
+            }
+            JSONObject d = new JSONObject(readAll(c.getInputStream()));
+            String tag = d.optString("tag", "");
+            String latest = stripV(d.optString("version", ""));
+            if (latest.length() == 0) latest = stripV(tag);
+            if (latest.length() == 0) {
+                putErr(out, "更新服务器清单缺少版本号");
+                return out;
+            }
+            if (tag.length() == 0) tag = "v" + latest;
+            String name = d.optString("name", "bili-saver v" + latest);
+            String notes = d.has("notes") ? d.optString("notes", "") : d.optString("body", "");
+            String apk = d.optString("apk", "");
+            if (apk.length() > 0 && !apk.startsWith("http://") && !apk.startsWith("https://")) {
+                apk = SERVER_BASE + (apk.startsWith("/") ? apk.substring(1) : apk);
+            }
+            String apkName = d.optString("apkName", "");
+            if (apkName.length() == 0 && apk.length() > 0) {
+                String p = apk;
+                int q = p.indexOf('?');
+                if (q >= 0) p = p.substring(0, q);
+                int sl = p.lastIndexOf('/');
+                apkName = sl >= 0 ? p.substring(sl + 1) : p;
+            }
+            long size = d.optLong("size", 0);
+            String published = d.has("publishedAt") ? d.optString("publishedAt", "")
+                    : d.optString("published_at", "");
+            // 更新服务器清单：url 直接用 APK 地址（点「前往下载」直接下安装包）
+            String url = apk.length() > 0 ? apk : SERVER_MANIFEST;
+            fillResult(out, cur, dev, manual, sp, latest, tag, name, notes,
+                    url, apk, apkName, size, published);
+            AppLog.i("Update", "检查更新(更新服务器): 当前=" + cur + " 最新=" + latest
+                    + " 是否有更新=" + out.optBoolean("hasUpdate")
+                    + (out.optBoolean("skip") ? "（已忽略该版本）" : ""));
+            return out;
+        } catch (UnknownHostException e) {
+            AppLog.w("Update", "更新服务器检查失败: 无法联网");
+            putErr(out, "网络不可用，请检查网络后重试");
+        } catch (SocketTimeoutException e) {
+            AppLog.w("Update", "更新服务器检查失败: 连接超时");
+            putErr(out, "连接超时，请稍后重试");
+        } catch (Exception e) {
+            AppLog.w("Update", "更新服务器检查失败: " + e.getMessage());
+            putErr(out, "检查更新失败，请稍后重试");
+        } finally {
+            if (c != null) {
+                try { c.disconnect(); } catch (Exception ignored) {}
+            }
+        }
+        return out;
+    }
+
+    /** 版本比较 / 忽略列表 / 结果字段组装（两个来源共用） */
+    static void fillResult(JSONObject out, String cur, boolean dev, boolean manual,
+                           SharedPreferences sp, String latest, String tag, String name, String notes,
+                           String url, String apk, String apkName, long size, String published) {
+        try {
+            boolean newer = isNewer(latest, cur);
             String skipVer = sp.getString(KEY_SKIP, "");
             boolean skipped = skipVer.length() > 0 && skipVer.equals(latest);
-            boolean hasUpdate = !dev && newer && (manual || !skipped);
-
-            sp.edit().putLong(KEY_LAST, now).apply();
+            boolean hasUpdate = newer && (manual || !skipped);
 
             out.put("ok", true);
             out.put("hasUpdate", hasUpdate);
@@ -155,27 +283,7 @@ public class UpdateChecker {
             out.put("size", size);
             out.put("publishedAt", published);
             out.put("skip", skipped);
-            AppLog.i("Update", "检查更新: 当前=" + cur + " 最新=" + latest
-                    + " 是否有更新=" + hasUpdate + (skipped ? "（已忽略该版本）" : ""));
-            return out;
-        } catch (UnknownHostException e) {
-            AppLog.w("Update", "检查更新失败: 无法联网");
-            sp.edit().putLong(KEY_LAST, now).apply();
-            putErr(out, "网络不可用，请检查网络后重试");
-        } catch (SocketTimeoutException e) {
-            AppLog.w("Update", "检查更新失败: 连接超时");
-            sp.edit().putLong(KEY_LAST, now).apply();
-            putErr(out, "连接超时，请稍后重试");
-        } catch (Exception e) {
-            AppLog.w("Update", "检查更新失败: " + e.getMessage());
-            sp.edit().putLong(KEY_LAST, now).apply();
-            putErr(out, "检查更新失败，请稍后重试");
-        } finally {
-            if (c != null) {
-                try { c.disconnect(); } catch (Exception ignored) {}
-            }
-        }
-        return out;
+        } catch (Exception ignored) {}
     }
 
     private static void putErr(JSONObject out, String msg) {
@@ -218,6 +326,23 @@ public class UpdateChecker {
             try { out[i] = Integer.parseInt(p[i]); } catch (Exception ignored) {}
         }
         return out;
+    }
+
+    /**
+     * latest 是否比 current 新。
+     * 开发版默认低于所有正式版：dev.0.6 < 1.4.0（正式版之间按 X.Y.Z 数值比较；正式版不会被开发版更新）。
+     */
+    static boolean isNewer(String latest, String cur) {
+        String L = stripV(latest), C = stripV(cur);
+        if (L.length() == 0) return false;
+        boolean curDev = C.startsWith("dev.");
+        boolean latDev = L.startsWith("dev.");
+        if (curDev) return !latDev;                 // 任何正式版都高于开发版
+        if (latDev) return false;                   // 正式版不会被开发版“更新”
+        boolean numL = Character.isDigit(L.charAt(0));
+        boolean numC = C.length() > 0 && Character.isDigit(C.charAt(0));
+        if (!numL || !numC) return false;
+        return compareVer(L, C) > 0;
     }
 
     /** a > b 返回正数；相等返回 0；a < b 返回负数 */

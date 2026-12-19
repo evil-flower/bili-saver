@@ -484,6 +484,12 @@
              color:#61666D;white-space:pre-wrap;word-break:break-word}
   .upd-check{font-size:12px;color:var(--sub);margin-top:0;line-height:1.7}
   .upd-check b{color:var(--text)}
+  .upd-check .upd-src{display:block;font-size:11px;color:#B4B8BF;margin-top:2px}
+  .upd-prog{display:none;margin:0 0 14px}
+  .upd-bar{height:6px;border-radius:4px;background:#F1F2F4;overflow:hidden}
+  .upd-bar i{display:block;height:100%;width:0;border-radius:4px;
+    background:linear-gradient(90deg,#FB7299,#FF9DB8);transition:width .22s ease}
+  .upd-pinfo{font-size:11px;color:var(--sub);margin-top:6px;line-height:1.55}
   @keyframes popIn{from{opacity:0;transform:scale(.88) translateY(12px)}to{opacity:1;transform:none}}
   @keyframes popOut{from{opacity:1;transform:none}to{opacity:0;transform:scale(.94)}}
   @keyframes pop{from{transform:scale(.94);opacity:.4}to{transform:scale(1);opacity:1}}
@@ -693,7 +699,7 @@
 
   <div class="card" id="updateCard">
     <h3>检查更新 <span class="tip" id="updTip">自动检测</span></h3>
-    <div class="upd-check" id="updState">启动时自动检查 GitHub 上的新版本</div>
+    <div class="upd-check" id="updState">每次启动自动检查 GitHub 上的新版本</div>
     <button class="btn" id="btnCheckUpdate" style="width:100%;margin-top:12px">检查更新</button>
   </div>
 
@@ -861,7 +867,11 @@
     <div class="cf-title" id="updTitle">发现新版本</div>
     <div class="upd-sub" id="updSub"></div>
     <div class="upd-notes" id="updNotes" style="display:none"></div>
-    <button class="btn primary" id="updDownload" style="width:100%">前往下载</button>
+    <div class="upd-prog" id="updProg">
+      <div class="upd-bar"><i id="updBar"></i></div>
+      <div class="upd-pinfo" id="updProgText"></div>
+    </div>
+    <button class="btn primary" id="updDownload" style="width:100%">立即下载</button>
     <div style="display:flex;gap:10px;margin-top:10px">
       <button class="btn sm" id="updSkip" style="flex:1">忽略此版本</button>
       <button class="btn sm" id="updLater" style="flex:1">稍后</button>
@@ -1029,7 +1039,15 @@ if (typeof Native === 'undefined') {
           }));
         }, 300);
       },
-      skipUpdate: function () {}
+      skipUpdate: function () {},
+      downloadUpdate: function (id, url, fb, name) {
+        setTimeout(function () {
+          window.__cb(id, JSON.stringify({ ok: true, name: name || 'update.apk', bytes: 185967 }));
+        }, 600);
+      },
+      installUpdate: function (id, name) {
+        setTimeout(function () { window.__cb(id, JSON.stringify({ ok: true })); }, 120);
+      }
     };
   })();
 }
@@ -1632,7 +1650,7 @@ window.__back = function () {
   if ($('#aboutPage').classList.contains('on')) { closeAbout(); return; }
   if ($('#overlay').classList.contains('on')) { closeOverlay($('#overlay')); return; }
   if ($('#qrOverlay').classList.contains('on')) { closeOverlay($('#qrOverlay')); qrStop(); return; }
-  if ($('#updateOverlay').classList.contains('on')) { closeOverlay($('#updateOverlay')); return; }
+  if ($('#updateOverlay').classList.contains('on')) { closeOverlay($('#updateOverlay'), afterUpdateDialogClosed); return; }
   if ($('#confirmOverlay').classList.contains('on')) { closeConfirm(); return; }
   if (S.tab !== 'parse') { go('parse'); return; }
   Native.finish();
@@ -1642,6 +1660,72 @@ window.__shared = function (text) {
   var m = String(text).match(/https?:\/\/[^\s，。]+/);
   $('#url').value = m ? m[0] : String(text).trim();
   doParse();
+};
+
+/* 自动识别剪贴板里的 B 站链接（回到前台时由原生层把剪贴板文本传进来） */
+var _lastClip = '';
+var _clipPending = '';   // 与「发现新版本」弹窗冲突时先排队，等更新弹窗关掉后再弹
+var _updBoot = true;     // 启动后的首次自动检查尚未结束
+var _updBusy = false;    // 正在检查更新
+function clipBiliLink(text) {
+  var s = String(text == null ? '' : text).trim();
+  if (!s) return '';
+  var m = s.match(/https?:\/\/[A-Za-z0-9\-._~:\/?#\[\]@!$&'()*+,;=%]+/);
+  if (m && /(?:bilibili\.com|b23\.tv|bili2233\.cn)/i.test(m[0])) return m[0];
+  var m2 = s.match(/(?:www\.)?(?:bilibili\.com|b23\.tv|bili2233\.cn)\/[^\s\u4e00-\u9fa5]+/i);
+  if (m2) return 'https://' + m2[0];
+  var bv = s.match(/\b(BV[0-9A-Za-z]{10})\b/);
+  if (bv) return bv[1];
+  var av = s.match(/\b(av\d{3,})\b/i);
+  if (av) return av[1];
+  return '';
+}
+/* 除「发现新版本」外的弹层 / 二级页（这些开着时不打断；更新弹窗走排队逻辑） */
+function clipOtherOverlayOpen() {
+  var ids = ['aboutPage', 'minePage', 'overlay', 'qrOverlay', 'confirmOverlay'];
+  for (var i = 0; i < ids.length; i++) {
+    var el = document.getElementById(ids[i]);
+    if (el && el.classList.contains('on')) return true;
+  }
+  return false;
+}
+function clipUpdateBusy() {
+  var u = document.getElementById('updateOverlay');
+  return _updBoot || _updBusy || !!(u && u.classList.contains('on'));
+}
+function showClipPrompt(link) {
+  if (!link) return;
+  if (clipOtherOverlayOpen() || clipUpdateBusy()) { _clipPending = link; return; }
+  if ($('#url').value.trim() === link) { _clipPending = ''; return; }
+  _clipPending = '';
+  // 不自动填入：先弹窗问是否下载这个视频，点了「下载」才填入并解析
+  openConfirm('检测到剪贴板视频', link + '，是否下载这个视频？', '下载', false, function () {
+    $('#url').value = link;
+    if (S.tab !== 'parse') go('parse');
+    try { $('#page-parse').scrollTop = 0; } catch (e) {}
+    doParse();
+  });
+}
+function flushPendingClip() {
+  if (!_clipPending) return;
+  if (clipOtherOverlayOpen() || clipUpdateBusy()) return;
+  var link = _clipPending;
+  _clipPending = '';
+  showClipPrompt(link);
+}
+/* 更新弹窗关闭（任意方式）后，再弹排队的剪贴板弹窗 */
+function afterUpdateDialogClosed() {
+  setTimeout(function () { flushPendingClip(); }, 60);
+}
+window.__clipboard = function (text) {
+  if (!text) return;
+  var s = String(text).trim();
+  if (!s || s === _lastClip) return;
+  _lastClip = s;
+  var link = clipBiliLink(s);
+  if (!link) return;                                 // 不是 B 站链接：不打扰
+  if (clipOtherOverlayOpen()) return;                // 其它弹层 / 二级页正开着：不打断
+  showClipPrompt(link);                              // 更新弹窗优先级更高，冲突时排队
 };
 
 /* ============================================================
@@ -2164,7 +2248,12 @@ function renderTasks() {
   list.forEach(function (t) {
     var bv = (t.bvid == null ? '' : String(t.bvid)).trim();
     var key = bv ? ('bv:' + bv) : ('t:' + t.id);
-    var g = gmap[key];
+    var g = bv ? gmap[key] : null;
+    if (g && g.tasks.some(function (x) { return (x.cid || 0) === (t.cid || 0); })) {
+      // 同一个分P 下了多次（cid 相同）：不算多个分P，单独成卡
+      key = 't:' + t.id;
+      g = null;
+    }
     if (!g) { g = { key: key, tasks: [] }; gmap[key] = g; groups.push(g); }
     g.tasks.push(t);
   });
@@ -2258,6 +2347,16 @@ var LIMIT = { threads: [1, 16], maxTask: [1, 4] };
 
 /* 更新日志：新版本往下加一条，v 必须和 build.gradle 的 versionName 一致（首页/日志里的"当前"靠它对齐） */
 var CHANGELOG = [
+  {
+    v: '1.4.1', d: '2026-12-19', items: [
+      '新增：自动识别剪贴板里的 B 站视频（视频链接、分享文案中的网址及 BV/av 号）',
+      '修复：下载支持断点续传：取消或失败的下载会保留已获取的数据，点「重试」从断点继续，不再重新下载',
+      '优化：检查更新改为每次启动都检查，不再有 6 小时间隔；忽略过的版本不再自动弹窗；GitHub 访问失败时自动回退到备用更新服务器',
+      '优化：发现新版本后，弹窗按钮改为「立即下载」，应用内显示下载进度，下载完成后自动拉起系统安装；下载失败会自动改用备用地址重试',
+      '修复：应用启动时，「发现新版本」和「检测到剪贴板视频」两个弹窗不再冲突，先弹出更新提示，关闭后再询问剪贴板',
+      '修复：任务分组的标题显示，以及同一分 P 重复下载时误合并到同一张分 P 卡的问题'
+    ]
+  },
   {
     v: '1.4.0', d: '2026-12-18', items: [
       '新增：解析页账号卡下方新增「我的内容」入口，登录后可直接浏览并下载该账号的收藏夹、稍后再看、观看历史（未登录时显示登录引导）',
@@ -2364,7 +2463,7 @@ function renderSetting() {
   });
   if (!_upd && $('#updState') && c.version) {
     $('#updState').innerHTML = '当前版本 <b>' + esc(verLabel(c.version))
-      + '</b> · 启动时自动检查 GitHub 上的新版本';
+      + '</b> · 每次启动自动检查 GitHub 上的新版本';
   }
   renderLogin();
   renderLog();
@@ -2611,6 +2710,8 @@ $('#btnLogout').addEventListener('click', function () {
 
 /* ---------------- 检查更新 ---------------- */
 var _upd = null;            // 最近一次检测结果
+var _updDownloaded = null;  // 已下载好的更新包文件名（下载完成后按钮变为「安装更新」）
+var _updDownloading = false;
 
 function verLabel(v) {
   v = v == null ? '' : String(v);
@@ -2623,13 +2724,15 @@ function updateState(r) {
   var tip = $('#updTip'), st = $('#updState');
   if (!st) return;
   var cur = verLabel(r.current);
+  var src = r.source === 'server' ? '更新服务器' : (r.source === 'github' ? 'GitHub' : '');
+  var srcHtml = src ? '<span class="upd-src">来源：' + esc(src) + '</span>' : '';
   if (r.hasUpdate) {
     if (tip) tip.textContent = '有新版本';
     st.innerHTML = '发现新版本 <b style="color:var(--pink)">' + esc(verLabel(r.latest)) + '</b>'
-      + '（当前 ' + esc(cur) + '）';
+      + '（当前 ' + esc(cur) + '）' + srcHtml;
   } else {
     if (tip) tip.textContent = '自动检测';
-    st.innerHTML = '当前版本 <b>' + esc(cur) + '</b> · 已是最新';
+    st.innerHTML = '当前版本 <b>' + esc(cur) + '</b> · 已是最新' + srcHtml;
   }
 }
 
@@ -2642,27 +2745,46 @@ function showUpdateDialog(r) {
   var nEl = $('#updNotes');
   if (notes) { nEl.textContent = notes; nEl.style.display = 'block'; }
   else { nEl.style.display = 'none'; }
+  // 每次弹出都重置下载区
+  _updDownloaded = null;
+  _updDownloading = false;
+  $('#updProg').style.display = 'none';
+  $('#updBar').style.width = '0%';
+  $('#updProgText').textContent = '';
+  var db = $('#updDownload');
+  db.textContent = '立即下载';
+  db.disabled = false;
+  $('#updSkip').disabled = false;
+  $('#updLater').disabled = false;
   openOverlay($('#updateOverlay'));
 }
 
 function checkUpdate(auto) {
-  return call('checkUpdate', auto ? 0 : 1).then(function (r) {   // 1 = 手动检查（后端不做节流）
+  _updBusy = true;
+  return call('checkUpdate', auto ? 0 : 1).then(function (r) {   // 1 = 手动检查（不受忽略列表限制）
+    _updBusy = false;
+    if (auto) _updBoot = false;
     updateState(r);
     if (!r || !r.ok) {
       if (!auto) toast((r && r.msg) || '检查更新失败');
+      flushPendingClip();
       return r;
     }
     if (r.hasUpdate) {
-      showUpdateDialog(r);
+      showUpdateDialog(r);       // 剪贴板弹窗会排队，等这个弹窗关掉后再弹
       return r;
     }
     if (!auto) {
       if (r.dev) toast('当前为内部开发版，无需更新');
       else toast('已是最新版本 ' + verLabel(r.latest || r.current));
     }
+    flushPendingClip();
     return r;
   }).catch(function () {
+    _updBusy = false;
+    if (auto) _updBoot = false;
     if (!auto) toast('检查更新失败');
+    flushPendingClip();
   });
 }
 
@@ -2678,21 +2800,87 @@ $('#btnCheckUpdate').addEventListener('click', function () {
   });
 });
 
-$('#updDownload').addEventListener('click', function () {
-  var url = (_upd && _upd.url) || 'https://github.com/evil-flower/bili-saver/releases/latest';
-  closeOverlay($('#updateOverlay'));
-  if (Native.openUrl) Native.openUrl(url);
+/* 应用内下载进度（Java 下载新版本 APK 时回调） */
+window.__updProgress = function (done, total) {
+  if (!_updDownloading) return;
+  var bar = $('#updBar'), txt = $('#updProgText'), b = $('#updDownload');
+  if (!bar || !txt) return;
+  var pct = total > 0 ? Math.min(100, Math.round(done * 100 / total)) : 0;
+  bar.style.width = pct + '%';
+  txt.textContent = total > 0
+    ? ('正在下载… ' + size(done) + ' / ' + size(total) + '（' + pct + '%）')
+    : ('正在下载… ' + size(done));
+  if (b && _updDownloading) b.textContent = '下载中 ' + pct + '%';
+};
+
+async function doInstallUpdate() {
+  if (!_updDownloaded) return;
+  var r = await call('installUpdate', _updDownloaded);
+  if (r && r.ok) {
+    $('#updProgText').textContent = '已打开系统安装器，请按系统提示完成安装';
+    return;
+  }
+  if (r && r.needPermission) {
+    $('#updProgText').textContent = '请先在系统设置中允许「安装未知应用」，回来后点「安装更新」';
+    toast('请允许安装未知应用');
+    return;
+  }
+  var msg = (r && r.msg) || '无法启动系统安装器';
+  $('#updProgText').textContent = msg;
+  toast(msg);
+}
+
+$('#updDownload').addEventListener('click', async function () {
+  if (!_upd) return;
+  var b = this;
+  if (_updDownloaded) { doInstallUpdate(); return; }     // 已下载好：再次点击直接安装
+  if (b.disabled) return;
+  var apkUrl = _upd.apk || _upd.url || '';
+  if (!apkUrl) { toast('没有可用的下载地址'); return; }
+  var latest = _upd.latest || 'new';
+  var fn = 'bili-saver-' + String(latest).replace(/[^0-9A-Za-z._-]/g, '_') + '.apk';
+  // GitHub 下载失败时，用同版本在自建更新服务器上的备份
+  var fb = 'http://47.104.82.215/bili-saver/' + fn;
+  if (apkUrl === fb) fb = '';
+  _updDownloading = true;
+  b.disabled = true;
+  b.textContent = '准备下载…';
+  $('#updSkip').disabled = true;
+  $('#updLater').disabled = true;
+  $('#updProg').style.display = 'block';
+  $('#updBar').style.width = '0%';
+  $('#updProgText').textContent = '正在连接下载源…';
+  var r = await call('downloadUpdate', apkUrl, fb, fn);
+  _updDownloading = false;
+  if (!r || !r.ok) {
+    var msg = (r && r.msg) || '下载失败';
+    $('#updProgText').textContent = '下载失败：' + msg;
+    b.disabled = false;
+    b.textContent = '重试下载';
+    $('#updSkip').disabled = false;
+    $('#updLater').disabled = false;
+    toast('更新包下载失败');
+    return;
+  }
+  _updDownloaded = r.name || fn;
+  $('#updBar').style.width = '100%';
+  $('#updProgText').textContent = '下载完成（' + size(r.bytes || 0) + '），正在打开系统安装器…';
+  b.textContent = '安装更新';
+  b.disabled = false;
+  $('#updSkip').disabled = false;
+  $('#updLater').disabled = false;
+  doInstallUpdate();
 });
 $('#updSkip').addEventListener('click', function () {
   if (_upd && _upd.latest && Native.skipUpdate) Native.skipUpdate(String(_upd.latest));
   var v = _upd ? verLabel(_upd.latest) : '';
-  closeOverlay($('#updateOverlay'));
-  if (_upd) updateState({ ok: true, hasUpdate: false, current: _upd.current, dev: _upd.dev });
+  closeOverlay($('#updateOverlay'), afterUpdateDialogClosed);
+  if (_upd) updateState({ ok: true, hasUpdate: false, current: _upd.current, dev: _upd.dev, source: _upd.source });
   toast('已忽略 ' + (v || '此版本'));
 });
-$('#updLater').addEventListener('click', function () { closeOverlay($('#updateOverlay')); });
+$('#updLater').addEventListener('click', function () { closeOverlay($('#updateOverlay'), afterUpdateDialogClosed); });
 $('#updateOverlay').addEventListener('click', function (e) {
-  if (e.target.id === 'updateOverlay') closeOverlay($('#updateOverlay'));
+  if (e.target.id === 'updateOverlay') closeOverlay($('#updateOverlay'), afterUpdateDialogClosed);
 });
 $('#btnRefresh').addEventListener('click', async function () {
   var r = await call('refreshUser');
@@ -3214,7 +3402,7 @@ $('#mineStart').addEventListener('click', async function () {
       cover: it.cover || '',
       owner: it.owner || '',
       task: title,
-      sub: source
+      sub: title
     };
   });
   var first = items[0];
@@ -3293,7 +3481,7 @@ function startMineConfirm(items, source) {
   pollTasks();
   setInterval(pollTasks, 1000);
 
-  // 启动后自动检查 GitHub 上是否有新版本（6 小时内最多一次；静默，不打扰）
+  // 启动后自动检查新版本（每次启动都查；发现新版本弹窗，选择「忽略此版本」后该版本不再自动弹）
   setTimeout(function () { checkUpdate(true); }, 1600);
 
   var shared = Native.pendingText ? Native.pendingText() : '';
