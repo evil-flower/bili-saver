@@ -43,17 +43,18 @@ public class BiliApi {
     // ---------------------------------------------------------------- 网络基础
 
     public static HttpURLConnection open(String url, String referer) throws IOException {
+        if (referer == null) return openPlain(url, null);
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(15000);
         c.setReadTimeout(30000);
+        c.setRequestProperty("User-Agent", UA);
+        c.setRequestProperty("Accept-Encoding", "identity");
         // 实测：只带 UA+Referer 会被 B 站 WAF 判 412，
         // 必须凑齐 Origin + Sec-Fetch-* 这一整套浏览器指纹才放行。
-        c.setRequestProperty("User-Agent", UA);
-        c.setRequestProperty("Referer", referer == null ? REF_VIDEO : referer);
+        c.setRequestProperty("Referer", referer);
         c.setRequestProperty("Origin", "https://www.bilibili.com");
         c.setRequestProperty("Accept", "application/json, text/plain, */*");
         c.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9");
-        c.setRequestProperty("Accept-Encoding", "identity");
         c.setRequestProperty("Sec-Fetch-Site", "same-site");
         c.setRequestProperty("Sec-Fetch-Mode", "cors");
         c.setRequestProperty("Sec-Fetch-Dest", "empty");
@@ -63,6 +64,24 @@ public class BiliApi {
         c.setRequestProperty("sec-ch-ua-platform", "\"Windows\"");
         if (cookie != null && cookie.length() > 0) {
             c.setRequestProperty("Cookie", cookie);
+        }
+        return c;
+    }
+
+    /**
+     * 通用直链（自定义下载）的普通浏览器请求头：不带 B 站 Origin / Sec-Fetch / Cookie。
+     * referer 为空时不带 Referer；绕过防盗链时可传来源站地址（scheme://host/）。
+     */
+    public static HttpURLConnection openPlain(String url, String referer) throws IOException {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setConnectTimeout(15000);
+        c.setReadTimeout(30000);
+        c.setRequestProperty("User-Agent", UA);
+        c.setRequestProperty("Accept", "*/*");
+        c.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9");
+        c.setRequestProperty("Accept-Encoding", "identity");
+        if (referer != null && referer.length() > 0) {
+            c.setRequestProperty("Referer", referer);
         }
         return c;
     }

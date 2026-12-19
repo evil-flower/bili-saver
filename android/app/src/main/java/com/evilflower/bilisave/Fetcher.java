@@ -33,11 +33,24 @@ public class Fetcher {
     static final long CHUNK = 4L * 1024 * 1024;
     static final int MAX_ATTEMPT = 4;
 
+    private static HttpURLConnection openConn(String url, String referer, boolean plain) throws IOException {
+        return plain ? BiliApi.openPlain(url, referer) : BiliApi.open(url, referer);
+    }
+
     /** 用 Range 探测文件总大小，失败返回 -1 */
     public static long probe(String url, String referer) {
+        return probe(url, referer, false);
+    }
+
+    /** 通用直链（普通浏览器请求头）探测大小 */
+    public static long probePlain(String url, String referer) {
+        return probe(url, referer, true);
+    }
+
+    static long probe(String url, String referer, boolean plain) {
         HttpURLConnection c = null;
         try {
-            c = BiliApi.open(url, referer);
+            c = openConn(url, referer, plain);
             // 探测只问大小，别被一条死线路拖 30 秒
             c.setConnectTimeout(8000);
             c.setReadTimeout(10000);
@@ -61,7 +74,18 @@ public class Fetcher {
 
     public static void download(String url, File dest, String referer, int threads,
                                 Progress pg, Cancel cc) throws IOException {
-        long total = probe(url, referer);
+        download(url, dest, referer, threads, pg, cc, false);
+    }
+
+    /** 通用直链下载（自定义下载）：普通浏览器请求头；referer 非空时携带 Referer 以绕过防盗链 */
+    public static void downloadPlain(String url, File dest, String referer, int threads,
+                                     Progress pg, Cancel cc) throws IOException {
+        download(url, dest, referer, threads, pg, cc, true);
+    }
+
+    static void download(String url, File dest, String referer, int threads,
+                         Progress pg, Cancel cc, boolean plain) throws IOException {
+        long total = probe(url, referer, plain);
         String host = AppLog.host(url);
         if (total > 0 && dest.exists() && dest.length() == total) {
             // 上次已经完整下好了（重试时不用再下一遍）
@@ -71,15 +95,16 @@ public class Fetcher {
         }
         if (total > 0 && threads > 1 && total > CHUNK) {
             AppLog.i("Fetch", "开始下载 host=" + host + " size=" + total + " 分段×" + threads);
-            downloadChunked(url, dest, referer, threads, total, pg, cc);
+            downloadChunked(url, dest, referer, threads, total, pg, cc, plain);
         } else {
-            AppLog.i("Fetch", "开始下载 host=" + host + " size=" + total + " 单线程");
-            downloadSingle(url, dest, referer, total, pg, cc);
+            AppLog.i("Fetch", "开始下载 host=" + host + " size=" + total + " 单线程"
+                    + (referer != null ? "（带 Referer）" : ""));
+            downloadSingle(url, dest, referer, total, pg, cc, plain);
         }
     }
 
     static void downloadSingle(String url, File dest, String referer, long total,
-                               Progress pg, Cancel cc) throws IOException {
+                               Progress pg, Cancel cc, boolean plain) throws IOException {
         long t0 = System.currentTimeMillis();
         String host = AppLog.host(url);
         File tmp = new File(dest.getAbsolutePath() + ".tmp");
@@ -96,7 +121,7 @@ public class Fetcher {
             AppLog.i("Fetch", "单线程续传完成(已有完整数据) host=" + host + " bytes=" + have);
             return;
         }
-        HttpURLConnection c = BiliApi.open(url, referer);
+        HttpURLConnection c = openConn(url, referer, plain);
         boolean append = false;
         if (total > 0 && have > 0) c.setRequestProperty("Range", "bytes=" + have + "-");
         int code = c.getResponseCode();
@@ -108,7 +133,7 @@ public class Fetcher {
                 // 服务器给的起点对不上：不能拼接，重连从头下
                 AppLog.w("Fetch", "续传区间不一致 host=" + host + " 期望=" + have + " 实际=" + crStart + "，改从头下载");
                 c.disconnect();
-                c = BiliApi.open(url, referer);
+                c = openConn(url, referer, plain);
                 code = c.getResponseCode();
                 have = 0;
                 append = false;
@@ -161,7 +186,7 @@ public class Fetcher {
     }
 
     static void downloadChunked(String url, File dest, String referer, final int threads,
-                                long total, final Progress pg, final Cancel cc) throws IOException {
+                                long total, final Progress pg, final Cancel cc, boolean plain) throws IOException {
         final int count = (int) ((total + CHUNK - 1) / CHUNK);
         final File dir = dest.getParentFile();
         final String host = AppLog.host(url);
@@ -196,7 +221,7 @@ public class Fetcher {
                     int idx = next.getAndIncrement();
                     if (idx >= count) return;
                     try {
-                        downloadChunk(url, referer, parts[idx], idx, total, host, pg, cc);
+                        downloadChunk(url, referer, parts[idx], idx, total, host, pg, cc, plain);
                     } catch (Exception e) {
                         synchronized (stop) {
                             if (!stop[0]) {
@@ -243,7 +268,7 @@ public class Fetcher {
 
     /** 下载单个固定分片 [idx*CHUNK, min(total-1, (idx+1)*CHUNK-1)]，失败自动从已写字节处续传重试 */
     static void downloadChunk(String url, String referer, File pf, int idx, long total,
-                              String host, Progress pg, Cancel cc) throws IOException {
+                              String host, Progress pg, Cancel cc, boolean plain) throws IOException {
         final long start = (long) idx * CHUNK;
         final long len = Math.min(CHUNK, total - start);
         final long end = start + len - 1;
@@ -254,7 +279,7 @@ public class Fetcher {
             if (have >= len) return;
             HttpURLConnection c = null;
             try {
-                c = BiliApi.open(url, referer);
+                c = openConn(url, referer, plain);
                 c.setRequestProperty("Range", "bytes=" + (start + have) + "-" + end);
                 int code = c.getResponseCode();
                 InputStream in;

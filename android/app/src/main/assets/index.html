@@ -518,6 +518,44 @@
   .mine-ico.later{background:rgba(0,174,236,.12);color:var(--blue)}
   .mine-ico.hist{background:rgba(138,120,255,.14);color:#7B68EE}
   .mine-lock{font-size:12px;color:var(--sub);line-height:1.7;margin:0}
+
+  /* ---------- 解析页：收紧纵向节奏，首屏尽量完整显示 ---------- */
+  #page-parse{padding-top:calc(60px + env(safe-area-inset-top,0px))}
+  #page-parse .card{padding:13px 14px;margin-bottom:9px;border-radius:16px}
+  #page-parse .card h3{margin-bottom:7px}
+  #page-parse .urlbox input{padding:10px 12px}
+  #page-parse .urlbox .btn{padding:10px 16px}
+  #page-parse .hint{margin-top:6px;font-size:11.5px;line-height:1.55}
+  #page-parse #cookieCard{padding:10px 14px}
+  #page-parse #cookieCard .user{gap:10px}
+  #page-parse #cookieCard .user img{width:40px;height:40px}
+  #page-parse #cookieCard .user .un{font-size:14.5px;margin-bottom:2px}
+  #page-parse #cookieCard .user .us{font-size:11.5px}
+  #page-parse #mineCard .mine-tile{gap:5px;padding:9px 4px 8px;border-radius:12px;font-size:12.5px}
+  #page-parse #mineCard .mine-ico{width:34px;height:34px;border-radius:11px}
+  #page-parse #mineCard .mine-ico svg{width:18px;height:18px}
+
+  /* 一言（解析页底部） */
+  .quote-card{position:relative;display:flex;flex-direction:column;gap:5px;cursor:pointer;-webkit-tap-highlight-color:transparent;
+    transition:transform .22s var(--spring),opacity .18s var(--ease-out)}
+  .quote-card .q-top{display:flex;align-items:flex-start;gap:8px}
+  .quote-card .q-tag{flex:0 0 auto;margin-top:1px;padding:0 7px;border-radius:8px;font-size:10.5px;
+    line-height:1.6;font-weight:600;letter-spacing:1.5px;color:var(--pink);background:rgba(251,114,153,.1)}
+  .quote-card:active{transform:scale(.985);opacity:.88}
+  .quote-card .q-text{flex:1;min-width:0;font-size:13px;line-height:1.7;color:#3A3D42;letter-spacing:.2px}
+  .quote-card .q-text::before{content:'“';color:var(--pink);opacity:.55;font-weight:700;margin-right:2px}
+  .quote-card .q-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;
+    font-size:11px;color:var(--sub);line-height:1.4}
+  .quote-card .q-from{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .quote-card .q-next{color:var(--pink);font-weight:600;flex:0 0 auto}
+  .quote-card .q-next.spin{width:13px;height:13px;border:2px solid rgba(251,114,153,.28);
+    border-top-color:var(--pink);border-radius:50%;font-size:0;animation:qspin .6s linear infinite}
+  @keyframes qspin{to{transform:rotate(360deg)}}
+
+  /* 自定义下载（通用下载器，全屏二级页） */
+  #customPage .urlbox + .urlbox{margin-top:8px}
+  #customPage .urlbox input{background:#fff}
+  #customPage .card .btn.primary{width:100%;margin-top:12px;padding:13px}
   .minebody{padding-bottom:calc(104px + var(--safe-b))}
   .mine-head{font-size:12px;color:#61666D;font-weight:600;margin:2px 4px 10px;line-height:1.5}
   .mine-all{width:70px;text-align:right;font-size:14px;color:var(--pink);font-weight:600;
@@ -591,7 +629,7 @@
              autocomplete="off" autocorrect="off" spellcheck="false">
       <button class="btn primary" id="btnParse">解析</button>
     </div>
-    <div class="hint" id="parseHint">支持普通视频、分P、UP主合集、番剧与影视；从 B 站 App「分享 → 复制链接」后再回来粘贴。</div>
+    <div class="hint" id="parseHint">支持普通视频、分P、合集、番剧；从 B 站分享后粘贴即可。</div>
   </div>
 
   <div id="result"></div>
@@ -624,12 +662,20 @@
           <span>观看历史</span>
         </button>
       </div>
-      <div class="hint">登录账号的收藏夹、稍后再看和观看记录，点开勾选就能直接下载。</div>
+      <div class="hint">收藏夹、稍后再看、观看记录，点开勾选就能下载。</div>
     </div>
     <div id="mineOff">
       <div class="mine-lock">登录后可查看并直接下载该账号的收藏夹、稍后再看与观看历史。</div>
       <button class="btn primary" onclick="go('setting')" style="width:100%;margin-top:12px;padding:12px">去登录</button>
     </div>
+  </div>
+
+  <div class="card quote-card" id="quoteCard" onclick="nextQuote()" aria-label="一言">
+    <div class="q-top">
+      <div class="q-text" id="quoteText">生活明朗，万物可爱。</div>
+      <span class="q-tag" id="quoteTag">一言</span>
+    </div>
+    <div class="q-foot"><span class="q-from" id="quoteFrom">—— 网络</span><span class="q-next" id="quoteNext">换一句</span></div>
   </div>
 </div>
 
@@ -667,6 +713,10 @@
     <div class="frow">
       <div class="lab">保存到系统「下载」目录<small>Download/bili-saver，相册和文件管理器可见</small></div>
       <div class="switch on" data-k="autoSave"><i></i></div>
+    </div>
+    <div class="frow" id="customDlRow" onclick="openCustomDl()">
+      <div class="lab">自定义下载<small>任意 http/https 直链，通用下载器</small></div>
+      <button class="btn sm">打开 ›</button>
     </div>
   </div>
 
@@ -818,6 +868,34 @@
   </div>
 </div>
 
+<!-- ================= 自定义下载（通用下载器，全屏二级页） ================= -->
+<div class="fullpage" id="customPage">
+  <div class="fbar">
+    <div class="fback" onclick="closeCustomDl()">‹ 返回</div>
+    <div class="ftitle">自定义下载</div>
+    <div class="fright"></div>
+  </div>
+  <div class="fbody">
+    <div class="card">
+      <h3>下载链接 <span class="tip">http / https 直链</span></h3>
+      <div class="urlbox">
+        <input id="cdlUrl" type="text" placeholder="粘贴文件直链，如 https://…/file.zip" inputmode="url"
+               autocomplete="off" autocorrect="off" spellcheck="false" maxlength="2048">
+      </div>
+      <div class="urlbox">
+        <input id="cdlName" type="text" placeholder="文件名（可选，留空按链接自动取名）"
+               autocomplete="off" autocorrect="off" spellcheck="false" maxlength="120">
+      </div>
+      <div class="hint">支持任意 http/https 文件直链：多线程分段、断点续传、后台通知下载；完成后保存在 Download/bili-saver，可在「下载」页打开、分享或删除。</div>
+      <button class="btn primary" id="btnCdlStart">开始下载</button>
+    </div>
+    <div class="card">
+      <h3>说明</h3>
+      <div class="hint" style="margin-top:0">· 文件名留空时按链接路径取名，服务器不提供名字时用 download<br>· B 站视频、番剧请用「解析」页，可下载高清晰度并合并音视频<br>· 取消或失败的任务点「重试」会从断点继续</div>
+    </div>
+  </div>
+</div>
+
 <!-- ================= 底部导航 ================= -->
 <div class="tabbar" id="tabbar">
   <div class="liquid" id="liquid"><i></i></div>
@@ -890,8 +968,12 @@ if (typeof Native === 'undefined') {
     var tasks = [];
     return {
       config: function () {
-        return JSON.stringify({ threads: 8, maxTask: 2, qn: 80, danmaku: false, autoSave: true, isLogin: false, uname: '', face: '', version: '1.0.0', versionCode: 1 });
+        return JSON.stringify({ threads: 8, maxTask: 2, qn: 80, danmaku: false, autoSave: true, isLogin: false, uname: '', face: '', faceLocal: '', version: '1.0.0', versionCode: 1 });
       },
+      cacheAvatar: function (id) { setTimeout(function () { window.__cb(id, '{"faceLocal":""}'); }, 50); },
+      hitokoto: function (id) { setTimeout(function () {
+        window.__cb(id, JSON.stringify({ ok: true, text: '生活明朗，万物可爱。', from: '网络', who: '' }));
+      }, 200); },
       login: function () { toast('真机上会打开 B 站登录页'); },
       openUrl: function (u) { toast('浏览器打开 ' + u); },
       qualities: function (id) {
@@ -1013,6 +1095,7 @@ if (typeof Native === 'undefined') {
       },
       saveConfig: function () {}, cancel: function () {}, retry: function () {},
       remove: function () {}, clearDone: function () {}, open: function () {}, share: function () {},
+      downloadUrl: function (id) { setTimeout(function () { window.__cb(id, '{"ok":true,"id":"T_mock"}'); }, 200); },
       deleteTask: function (id, taskId) {
         setTimeout(function () { window.__cb(id, '{"ok":true,"deleted":1,"failed":0}'); }, 150);
       },
@@ -1040,6 +1123,8 @@ if (typeof Native === 'undefined') {
         }, 300);
       },
       skipUpdate: function () {},
+      splashShowing: function () { return false; },
+      warmDone: function () {},
       downloadUpdate: function (id, url, fb, name) {
         setTimeout(function () {
           window.__cb(id, JSON.stringify({ ok: true, name: name || 'update.apk', bytes: 185967 }));
@@ -1647,6 +1732,7 @@ $('#tabbar').addEventListener('click', function (e) {
 
 window.__back = function () {
   if ($('#minePage').classList.contains('on')) { mineBack(); return; }
+  if ($('#customPage').classList.contains('on')) { closeCustomDl(); return; }
   if ($('#aboutPage').classList.contains('on')) { closeAbout(); return; }
   if ($('#overlay').classList.contains('on')) { closeOverlay($('#overlay')); return; }
   if ($('#qrOverlay').classList.contains('on')) { closeOverlay($('#qrOverlay')); qrStop(); return; }
@@ -1682,7 +1768,7 @@ function clipBiliLink(text) {
 }
 /* 除「发现新版本」外的弹层 / 二级页（这些开着时不打断；更新弹窗走排队逻辑） */
 function clipOtherOverlayOpen() {
-  var ids = ['aboutPage', 'minePage', 'overlay', 'qrOverlay', 'confirmOverlay'];
+  var ids = ['aboutPage', 'minePage', 'customPage', 'overlay', 'qrOverlay', 'confirmOverlay'];
   for (var i = 0; i < ids.length; i++) {
     var el = document.getElementById(ids[i]);
     if (el && el.classList.contains('on')) return true;
@@ -2110,6 +2196,24 @@ $('#segFilter').addEventListener('click', function (e) {
 
 var _tasksSig = '';
 
+/* 失败原因美化：HTTP 40X 状态码 + 简短说明（原始错误码仍保留） */
+function taskErrText(e) {
+  var s = String(e == null ? '' : e);
+  var m = /^HTTP (\d{3})/.exec(s);
+  if (m) {
+    var c = m[1];
+    var tip = c === '400' ? '请求错误' :
+      c === '401' ? '无权限或需要登录' :
+      c === '403' ? '被拒绝访问' :
+      c === '404' ? '文件不存在' :
+      c === '410' ? '链接已失效' :
+      c === '416' ? '下载区间错误' :
+      /^4/.test(c) ? '请求错误' : '服务器错误';
+    return 'HTTP ' + c + ' · ' + tip;
+  }
+  return s || '失败';
+}
+
 function taskDetailHtml(t) {
   if (t.status === 'download') {
     return size(t.done) + ' / ' + size(t.total) + ' · ' + size(t.speed) + '/s';
@@ -2119,7 +2223,7 @@ function taskDetailHtml(t) {
     return (t.quality ? esc(t.quality) + ' · ' : '') + size(t.total > 0 ? t.total : t.done)
       + (t.note ? ' · ' + esc(t.note) : '');
   }
-  if (t.status === 'error') return esc(t.error || '失败');
+  if (t.status === 'error') return esc(taskErrText(t.error));
   if (t.status === 'cancel') return '已取消';
   return '等待中…';
 }
@@ -2136,7 +2240,7 @@ function taskActsHtml(t) {
     h += '<button class="btn sm" data-act="remove" data-id="' + id + '">移出列表</button>';
     h += '<button class="btn sm" data-act="share" data-id="' + id + '">分享</button>';
     h += '<button class="btn sm danger" data-act="delete" data-id="' + id + '">删除</button>';
-    h += '<button class="btn sm primary" data-act="open" data-id="' + id + '">播放</button>';
+    h += '<button class="btn sm primary" data-act="open" data-id="' + id + '">' + (t.kind === 'url' ? '打开' : '播放') + '</button>';
   }
   return h;
 }
@@ -2321,7 +2425,9 @@ $('#taskList').addEventListener('click', function (e) {
   if (act === 'retry') { Native.retry(id); toast('重新开始'); }
   if (act === 'remove') { Native.remove(id); S.tasks = S.tasks.filter(function (x) { return x.id !== id; }); renderTasks(); }
   if (act === 'delete') {
-    openConfirm('删除已下载的视频？', '将同时删除原文件并移出任务列表，删除后无法恢复。', '删除', true, function () {
+    var isFile = !!(t && t.kind === 'url');
+    openConfirm(isFile ? '删除已下载的文件？' : '删除已下载的视频？',
+      '将同时删除原文件并移出任务列表，删除后无法恢复。', '删除', true, function () {
       call('deleteTask', id).then(function (r) {
         if (!r || !r.ok) {
           toast((r && r.msg) || '删除失败');
@@ -2335,8 +2441,8 @@ $('#taskList').addEventListener('click', function (e) {
     });
     return;
   }
-  if (act === 'open' && t) Native.open(t.uri || '');
-  if (act === 'share' && t) Native.share(t.uri || '', t.name);
+  if (act === 'open' && t) Native.open(t.uri || '', t.name || '');
+  if (act === 'share' && t) Native.share(t.uri || '', t.name || '');
   if (act !== 'open' && act !== 'share') setTimeout(pollTasks, 200);
 });
 
@@ -2347,6 +2453,18 @@ var LIMIT = { threads: [1, 16], maxTask: [1, 4] };
 
 /* 更新日志：新版本往下加一条，v 必须和 build.gradle 的 versionName 一致（首页/日志里的"当前"靠它对齐） */
 var CHANGELOG = [
+  {
+    v: '1.4.2', d: '2026-12-19', items: [
+      '新增：解析页底部新增「一言」语句卡片（右上角标「一言」），随机展示句子并注明出处；点击「换一句」换下一句，约有三成概率显示本地使用 tips（右上角标「tips」）',
+      '新增：设置 → 下载 →「自定义下载」通用下载器，粘贴任意 http/https 文件直链即可下载；可选填文件名（留空按链接自动取名，只写名字会自动补扩展名）；与 B 站视频共用多线程、断点续传与后台通知，完成后可打开、分享、删除',
+      '新增：下载失败时显示具体状态和原因，例如「HTTP 404 · 文件不存在」「HTTP 403 · 被拒绝访问」「HTTP 401 · 无权限或需要登录」',
+      '优化：遇到防盗链（HTTP 400 / 401 / 403）时自动带上来源站 Referer 重试一次',
+      '优化：账号头像会缓存到本地，之后离线或图片地址打不开时也能显示；加载失败回退默认头像，不再出现破图',
+      '优化：解析页排版收紧，视频链接、账号、我的内容与一言在一屏内完整显示',
+      '优化：启动动画播放期间预加载「下载」「设置」页面，首次切换页面更流畅',
+      '修复：删除自定义下载的任务时，确认框改为「删除已下载的文件？」，不再显示“视频”'
+    ]
+  },
   {
     v: '1.4.1', d: '2026-12-19', items: [
       '新增：自动识别剪贴板里的 B 站视频（视频链接、分享文案中的网址及 BV/av 号）',
@@ -2474,9 +2592,29 @@ var AVATAR_EMPTY = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/s
   + "<circle cx='24' cy='19' r='7' fill='%23B7BAC1'/>"
   + "<path d='M10 42c2.6-8 7.6-11 14-11s11.4 3 14 11z' fill='%23B7BAC1'/></svg>";
 
-function setAvatar(el, face) {
+function setAvatar(el, face, local) {
   if (!el) return;
-  el.src = face ? face : AVATAR_EMPTY;
+  el.onerror = function () {
+    // 加载失败不再显示破图：回退默认头像（本地缓存可用时优先用本地，见 renderLogin）
+    el.onerror = null;
+    el.src = AVATAR_EMPTY;
+  };
+  el.src = local ? local : (face ? face : AVATAR_EMPTY);
+}
+
+/* 只有远端头像地址、还没有本地缓存时，让原生补一次缓存（离线 / CDN 不通也能显示） */
+var _faceCaching = false;
+function ensureAvatarCache() {
+  if (_faceCaching || !S.cfg.isLogin || !S.cfg.face || S.cfg.faceLocal) return;
+  if (!Native.cacheAvatar) return;
+  _faceCaching = true;
+  call('cacheAvatar').then(function (r) {
+    _faceCaching = false;
+    if (r && r.faceLocal) {
+      S.cfg.faceLocal = r.faceLocal;
+      renderLogin();
+    }
+  });
 }
 
 function renderLogin() {
@@ -2486,13 +2624,13 @@ function renderLogin() {
   $('#notLogin').style.display = on ? 'none' : 'block';
   $('#loggedIn').style.display = on ? 'block' : 'none';
   $('#uname').textContent = c.uname || 'B 站用户';
-  setAvatar($('#avatar'), on ? c.face : '');
+  setAvatar($('#avatar'), on ? c.face : '', on ? c.faceLocal : '');
   // 解析页顶部的登录卡
   $('#unameTop').textContent = on ? (c.uname || 'B 站用户') : '未登录';
   $('#ckState').textContent = on
     ? '已登录 · 可下载高清晰度'
     : '点此登录，解锁 1080P / 4K';
-  setAvatar($('#avatarTop'), on ? c.face : '');
+  setAvatar($('#avatarTop'), on ? c.face : '', on ? c.faceLocal : '');
   // 解析页「我的内容」入口：登录后显示三个入口，未登录显示登录引导
   $('#mineOn').style.display = on ? 'block' : 'none';
   $('#mineOff').style.display = on ? 'none' : 'block';
@@ -2640,6 +2778,7 @@ async function pollQR() {
       S.cfg.isLogin = true;
       S.cfg.uname = nav.uname || '';
       S.cfg.face = nav.face || '';
+      S.cfg.faceLocal = nav.faceLocal || '';
       st.className = 'qrstatus ok';
       st.textContent = '已登录' + (nav.uname ? '：' + nav.uname : '');
       renderSetting();
@@ -2887,7 +3026,9 @@ $('#btnRefresh').addEventListener('click', async function () {
   if (r && r.isLogin) {
     S.cfg.uname = r.uname || '';
     S.cfg.face = r.face || '';
+    S.cfg.faceLocal = r.faceLocal || '';
     renderLogin();
+    ensureAvatarCache();
     toast('已刷新');
   } else {
     S.cfg.isLogin = false;
@@ -2902,9 +3043,11 @@ window.__loginDone = function () {
     S.cfg.isLogin = !!c.isLogin;
     S.cfg.uname = c.uname || '';
     S.cfg.face = c.face || '';
+    S.cfg.faceLocal = c.faceLocal || '';
   }
   renderSetting();
   resetSizeProbe();
+  ensureAvatarCache();
   toast(S.cfg.isLogin ? '登录成功' : '已退出登录');
 };
 
@@ -3454,6 +3597,242 @@ function startMineConfirm(items, source) {
 }
 
 /* ============================================================
+   自定义下载（通用下载器，全屏二级页）
+============================================================ */
+function openCustomDl() {
+  var el = $('#customPage');
+  el.classList.remove('closing');
+  el.classList.add('on');
+  setTimeout(function () { try { $('#cdlUrl').focus(); } catch (e) {} }, 360);
+}
+function closeCustomDl() {
+  var el = $('#customPage');
+  if (!el.classList.contains('on')) return;
+  el.classList.remove('on');
+  el.classList.add('closing');
+  setTimeout(function () { el.classList.remove('closing'); }, CLOSE_MS);
+}
+if ($('#btnCdlStart')) {
+  $('#btnCdlStart').addEventListener('click', async function () {
+    var btn = this;
+    if (btn.disabled) return;
+    var url = ($('#cdlUrl').value || '').trim();
+    var name = ($('#cdlName').value || '').trim();
+    if (!/^https?:\/\//i.test(url)) { toast('请输入 http/https 开头的下载链接'); return; }
+    btn.disabled = true;
+    var r = await call('downloadUrl', url, name);
+    btn.disabled = false;
+    if (!r || !r.ok) { toast((r && r.msg) || '添加失败'); return; }
+    $('#cdlUrl').value = '';
+    $('#cdlName').value = '';
+    closeCustomDl();
+    toast('已开始下载');
+    go('tasks');
+    setTimeout(pollTasks, 250);
+  });
+}
+
+/* ============================================================
+   一言（解析页底部；一言 API + 本地兜底）
+============================================================ */
+var QUOTE_CACHE_KEY = 'bilisave_quotes';
+var QUOTE_FALLBACK = [
+  { t: '生活明朗，万物可爱。', f: '网络' },
+  { t: '念念不忘，必有回响。', f: '李叔同' },
+  { t: '凡是过往，皆为序章。', f: '莎士比亚' },
+  { t: '去发光，而不是被照亮。', f: '网络' },
+  { t: '慢慢来，比较快。', f: '民谚' },
+  { t: '心有山海，静而无边。', f: '网络' },
+  { t: '不忘初心，方得始终。', f: '华严经' },
+  { t: '愿你出走半生，归来仍是少年。', f: '网络' },
+  { t: '星光不问赶路人，时光不负有心人。', f: '网络' },
+  { t: '知足且上进，温柔而坚定。', f: '网络' }
+];
+var _quoteBusy = false;
+var _quotePending = false;   // 转圈期间又点了「换一句」：排队，本轮结束后再换一次
+var _quoteCur = '';
+
+function qPart(v) {
+  var s = String(v == null ? '' : v).trim();
+  return (s === 'null' || s === 'undefined') ? '' : s;
+}
+function quoteLabel(q) {
+  var who = qPart(q.who);
+  var from = qPart(q.from);
+  if (who && from) return who + '《' + from + '》';
+  if (from) return '《' + from + '》';
+  if (who) return who;
+  return '一言';
+}
+function loadQuoteCache() {
+  try {
+    var a = JSON.parse(localStorage.getItem(QUOTE_CACHE_KEY) || '[]');
+    return Array.isArray(a) ? a.filter(function (x) { return x && x.t; }) : [];
+  } catch (e) { return []; }
+}
+function saveQuoteCache(arr) {
+  try { localStorage.setItem(QUOTE_CACHE_KEY, JSON.stringify(arr.slice(0, 12))); } catch (e) {}
+}
+function renderQuote(t, f) {
+  _quoteCur = t;
+  $('#quoteText').textContent = t;
+  $('#quoteFrom').textContent = '—— ' + (f || '一言');
+  var tag = $('#quoteTag');
+  if (tag) tag.textContent = '一言';
+}
+/* 本地 tips：有概率代替一言显示（不请求接口，右上角标 tips） */
+var QUOTE_TIP_RATE = 0.3;
+var QUOTE_TIPS = [
+  '在正式版 1.4.2 及以后，本项目可以作为通用下载器使用：设置 → 下载 → 自定义下载，粘贴任意 http/https 直链即可',
+  '剪贴板里复制了 B 站链接，回到应用会弹窗询问是否下载，不用手动粘贴',
+  '登录后，「我的内容」里可以直接下载收藏夹、稍后再看和观看历史',
+  '下载中断或取消后，点「重试」会从断点继续，不用从头再下',
+  '「仅下载音频」会保存为 .m4a，切换开关时预估大小也会跟着变',
+  '想把弹幕和视频一起保存，在解析页打开「同时下载弹幕」开关即可',
+  '下载好的文件都在手机的 Download/bili-saver 目录下',
+  '从 B 站 App 分享到 bili-saver，可以直接带入视频链接',
+  '网络不好时，在设置里把单任务线程数调小一点会更稳',
+  '遇到问题可在「设置 → 日志与反馈」导出最近 24 小时的日志'
+];
+function pickTip(except) {
+  var arr = QUOTE_TIPS.filter(function (x) { return x !== except; });
+  return arr[Math.floor(Math.random() * arr.length)] || QUOTE_TIPS[0];
+}
+function renderTip(text) {
+  _quoteCur = text;
+  $('#quoteText').textContent = text;
+  $('#quoteFrom').textContent = '—— bili-saver';
+  var tag = $('#quoteTag');
+  if (tag) tag.textContent = 'tips';
+}
+function showQuoteFallback(except) {
+  var c = loadQuoteCache();
+  if (c.length) {
+    var pick = c[Math.floor(Math.random() * c.length)];
+    var tries = 0;
+    while (c.length > 1 && pick.t === except && tries++ < 6) pick = c[Math.floor(Math.random() * c.length)];
+    renderQuote(pick.t, pick.f || '一言');
+    return;
+  }
+  var arr = QUOTE_FALLBACK.filter(function (x) { return x.t !== except; });
+  var q = arr[Math.floor(Math.random() * arr.length)] || QUOTE_FALLBACK[0];
+  renderQuote(q.t, q.f);
+}
+var _quoteReqAt = 0;
+function requestQuote(cb) {
+  if (!Native.hitokoto) { cb(null); return; }
+  _quoteReqAt = Date.now();
+  call('hitokoto').then(function (r) { cb(r); });
+}
+function applyQuoteResult(r) {
+  if (r && r.ok && r.text) {
+    var label = quoteLabel(r);
+    renderQuote(r.text, label);
+    var c = loadQuoteCache().filter(function (x) { return x.t !== r.text; });
+    c.unshift({ t: r.text, f: label });
+    saveQuoteCache(c);
+    return true;
+  }
+  return false;
+}
+function loadQuote() {
+  if (Math.random() < QUOTE_TIP_RATE) {            // 有概率显示本地小贴士，不发请求
+    renderTip(pickTip(_quoteCur));
+    return;
+  }
+  showQuoteFallback(_quoteCur);                    // 先用缓存 / 本地句子占位，不空白
+  requestQuote(function (r) { applyQuoteResult(r); });
+}
+function setQuoteLoading(on) {
+  var next = $('#quoteNext');
+  if (!next) return;
+  next.classList.toggle('spin', on);
+  next.textContent = on ? '' : '换一句';
+}
+function startQuoteRefresh() {
+  _quoteBusy = true;
+  _quotePending = false;
+  setQuoteLoading(true);
+  var started = Date.now();
+  var finish = function () {
+    if (_quotePending) {           // 期间又点过：保持转圈，立刻再来一轮（不会丢点击）
+      startQuoteRefresh();
+      return;
+    }
+    _quoteBusy = false;
+    setQuoteLoading(false);
+  };
+  // 一言免费接口限制 1 秒 2 次：距上次请求不足 0.5s 先等待；且转圈至少 0.5 秒
+  var guard = setTimeout(function () {
+    if (_quoteBusy) { _quoteBusy = false; _quotePending = false; setQuoteLoading(false); }
+  }, 7000);
+  var fire = function () {
+    if (Math.random() < QUOTE_TIP_RATE) {          // 有概率换成一条本地小贴士（仍转圈 0.5 秒）
+      var tip = pickTip(_quoteCur);
+      var showTip = function () {
+        clearTimeout(guard);
+        renderTip(tip);
+        finish();
+      };
+      var e0 = Date.now() - started;
+      if (e0 < 500) setTimeout(showTip, 500 - e0);
+      else showTip();
+      return;
+    }
+    requestQuote(function (r) {
+      var apply = function () {
+        clearTimeout(guard);
+        if (!applyQuoteResult(r)) showQuoteFallback(_quoteCur);   // 接口失败：换一句缓存 / 本地句子
+        finish();
+      };
+      var elapsed = Date.now() - started;
+      if (elapsed < 500) setTimeout(apply, 500 - elapsed);
+      else apply();
+    });
+  };
+  var wait = Math.max(0, 500 - (Date.now() - _quoteReqAt));
+  if (wait > 0) setTimeout(fire, wait); else fire();
+}
+function nextQuote() {
+  if (_quoteBusy) { _quotePending = true; return; }   // 转圈时再点：记下来，本轮完自动再换
+  startQuoteRefresh();
+}
+
+/* ============================================================
+   首屏预热：启动动画播放期间 WebView 不可见，依次把其他页面真实渲染一遍
+   （布局、绘制、合成层都热起来），切页时第一次不再卡顿
+============================================================ */
+function warmPages() {
+  var done = function () {
+    try { if (Native.warmDone) Native.warmDone(); } catch (e) {}
+  };
+  var splashMode = false;
+  try { splashMode = !!(Native.splashShowing && Native.splashShowing()); } catch (e) {}
+  if (!splashMode) { done(); return; }      // 分享进入等无启动动画：不显示其他页面，避免闪一下
+  var others = TAB_ORDER.filter(function (t) { return t !== S.tab; });
+  var i = 0;
+  var step = function () {
+    if (i >= others.length) {
+      layoutLiquid(false);
+      done();
+      return;
+    }
+    var t = others[i++];
+    var el = $('#page-' + t);
+    if (!el) { step(); return; }
+    el.classList.add('on');
+    void el.offsetHeight;                   // 强制样式计算与布局
+    requestAnimationFrame(function () {
+      requestAnimationFrame(function () {
+        el.classList.remove('on');
+        requestAnimationFrame(step);
+      });
+    });
+  };
+  requestAnimationFrame(step);
+}
+
+/* ============================================================
    启动
 ============================================================ */
 (function init() {
@@ -3463,6 +3842,7 @@ function startMineConfirm(items, source) {
       threads: c.threads, maxTask: c.maxTask, qn: c.qn,
       danmaku: c.danmaku, autoSave: c.autoSave,
       isLogin: !!c.isLogin, uname: c.uname || '', face: c.face || '',
+      faceLocal: c.faceLocal || '',
       version: c.version || '', versionCode: c.versionCode || ''
     };
     if (c.version) $('#ver').textContent = fmtVer(c.version);
@@ -3474,9 +3854,13 @@ function startMineConfirm(items, source) {
       if (r && r.isLogin) {
         S.cfg.uname = r.uname || '';
         S.cfg.face = r.face || '';
+        S.cfg.faceLocal = r.faceLocal || S.cfg.faceLocal || '';
         renderLogin();
+        ensureAvatarCache();
       }
     });
+  } else {
+    ensureAvatarCache();     // 有登录态但还没本地头像缓存：让原生补缓存
   }
   pollTasks();
   setInterval(pollTasks, 1000);
@@ -3484,9 +3868,13 @@ function startMineConfirm(items, source) {
   // 启动后自动检查新版本（每次启动都查；发现新版本弹窗，选择「忽略此版本」后该版本不再自动弹）
   setTimeout(function () { checkUpdate(true); }, 1600);
 
+  // 解析页底部一言：先占位本地句子，再请求一言接口（失败自动用缓存 / 本地句库）
+  loadQuote();
+
   var shared = Native.pendingText ? Native.pendingText() : '';
   if (shared) window.__shared(shared);
 
+  warmPages();
   requestAnimationFrame(function () { layoutLiquid(false); });
   setTimeout(function () { layoutLiquid(false); }, 120);
   window.addEventListener('resize', function () { layoutLiquid(false); });

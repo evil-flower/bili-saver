@@ -44,6 +44,7 @@ public class MainActivity extends android.app.Activity {
     private boolean pageReady = false;
     private boolean pendingReveal = false;
     private boolean revealed = false;
+    private boolean warmDone = false;      // 首屏预热（提前渲染其他页面）完成
     // 剪贴板自动识别
     private String lastClipText = "";
     private String pendingClip = null;
@@ -81,7 +82,7 @@ public class MainActivity extends android.app.Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 pageReady = true;
-                if (pendingReveal && !revealed) revealApp();
+                maybeReveal();
                 if (pendingClip != null) {
                     String pc = pendingClip;
                     pendingClip = null;
@@ -190,15 +191,27 @@ public class MainActivity extends android.app.Activity {
 
     private void onSplashAnimDone() {
         AppLog.i("Splash", "启动动画结束");
-        if (pageReady) {
+        pendingReveal = true;
+        if (pageReady && warmDone) {
             revealApp();
+            return;
+        }
+        if (pageReady) {
+            // 页面已就绪、只等首屏预热回报：最多再等 500ms，避免白屏
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                if (!revealed) revealApp();
+            }, 500);
         } else {
-            pendingReveal = true;
             // 兜底：页面加载异常也不能一直停在白屏
             new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
                 if (!revealed) revealApp();
             }, 1800);
         }
+    }
+
+    /** 启动动画已结束且页面、首屏预热都就绪时才揭示应用 */
+    private void maybeReveal() {
+        if (pendingReveal && pageReady && warmDone && !revealed) revealApp();
     }
 
     private void revealApp() {
@@ -341,6 +354,19 @@ public class MainActivity extends android.app.Activity {
             }).start();
         }
 
+        /** 自定义下载：任意 http/https 直链 */
+        @JavascriptInterface
+        public void downloadUrl(String id, String url, String name) {
+            runOnUiThread(MainActivity.this::ensureNotifyPermission);
+            new Thread(() -> {
+                String res = dm.addUrl(url, name);
+                boolean ok = false;
+                try { ok = new JSONObject(res).optBoolean("ok", false); } catch (Exception ignored) {}
+                if (ok) runOnUiThread(MainActivity.this::acquireWake);
+                cb(id, res);
+            }).start();
+        }
+
         @JavascriptInterface
         public void saveConfig(String cfgJson) {
             try {
@@ -377,18 +403,39 @@ public class MainActivity extends android.app.Activity {
             dm.clearDone();
         }
 
+        /** 按 content URI 的 MIME 或文件名后缀推断类型（自定义下载的文件可能是任意类型） */
+        private String mimeOf(Uri u, String name) {
+            String mime = null;
+            try {
+                if ("content".equals(u.getScheme())) mime = getContentResolver().getType(u);
+            } catch (Exception ignored) {}
+            if (mime == null || mime.length() == 0) mime = mimeFromName(name != null && name.length() > 0 ? name : u.toString());
+            return mime;
+        }
+
+        private String mimeFromName(String name) {
+            int dot = name.lastIndexOf('.');
+            if (dot > 0 && dot < name.length() - 1) {
+                String ext = name.substring(dot + 1).toLowerCase();
+                try {
+                    String m = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
+                    if (m != null && m.length() > 0) return m;
+                } catch (Exception ignored) {}
+            }
+            return "*/*";
+        }
+
         @JavascriptInterface
-        public void open(String uri) {
+        public void open(String uri, String name) {
             if (uri == null || uri.length() == 0) return;
             try {
                 Intent i = new Intent(Intent.ACTION_VIEW);
                 Uri u = Uri.parse(uri);
-                String mime = uri.endsWith(".m4a") || uri.endsWith(".mp3") ? "audio/*" : "video/*";
-                i.setDataAndType(u, mime);
+                i.setDataAndType(u, mimeOf(u, name));
                 i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
                 startActivity(i);
             } catch (Exception e) {
-                toast("没有能打开它的播放器");
+                toast("没有能打开它的应用");
             }
         }
 
@@ -397,8 +444,9 @@ public class MainActivity extends android.app.Activity {
             if (uri == null || uri.length() == 0) return;
             try {
                 Intent i = new Intent(Intent.ACTION_SEND);
-                i.setType(uri.endsWith(".m4a") ? "audio/mp4" : "video/mp4");
-                i.putExtra(Intent.EXTRA_STREAM, Uri.parse(uri));
+                Uri u = Uri.parse(uri);
+                i.setType(mimeOf(u, name));
+                i.putExtra(Intent.EXTRA_STREAM, u);
                 i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 startActivity(Intent.createChooser(i, name));
             } catch (Exception e) {
@@ -418,6 +466,22 @@ public class MainActivity extends android.app.Activity {
                 } catch (Exception e) {
                     Toast.makeText(MainActivity.this, "没有可打开链接的应用", Toast.LENGTH_SHORT).show();
                 }
+            });
+        }
+
+        /** 是否正在播放启动动画（此时 WebView 不可见，可放心预热其他页面） */
+        @JavascriptInterface
+        public boolean splashShowing() {
+            return splash != null && !revealed;
+        }
+
+        /** 首屏预热（提前渲染其他页面）完成，启动动画可以揭示应用了 */
+        @JavascriptInterface
+        public void warmDone() {
+            runOnUiThread(() -> {
+                warmDone = true;
+                AppLog.i("Splash", "首屏预热完成");
+                maybeReveal();
             });
         }
 
@@ -452,15 +516,43 @@ public class MainActivity extends android.app.Activity {
             });
         }
 
-        /** 联网刷新一次账号信息（昵称、头像） */
+        /** 联网刷新一次账号信息（昵称、头像；头像同时缓存到本地，离线/ CDN 不通时仍可显示） */
         @JavascriptInterface
         public void refreshUser(String id) {
             new Thread(() -> {
                 JSONObject nav = BiliApi.nav();
                 if (nav.optBoolean("isLogin", false)) {
-                    dm.saveCookie(dm.cookie, nav.optString("uname"), nav.optString("face"));
+                    String f = nav.optString("face");
+                    dm.saveCookie(dm.cookie, nav.optString("uname"), f);
+                    if (f.length() > 0) {
+                        AvatarCache.cache(MainActivity.this, f);
+                        try { nav.put("faceLocal", AvatarCache.dataUrl(MainActivity.this)); } catch (Exception ignored) {}
+                    }
                 }
                 cb(id, nav.toString());
+            }).start();
+        }
+
+        /** 一言（解析页底部的随机句子；失败由前端回退本地句库） */
+        @JavascriptInterface
+        public void hitokoto(String id) {
+            new Thread(() -> cb(id, Hitokoto.fetch().toString())).start();
+        }
+
+        /** 启动时若只有远端头像地址、还没有本地缓存：补一次缓存并返回 faceLocal */
+        @JavascriptInterface
+        public void cacheAvatar(String id) {
+            new Thread(() -> {
+                String f = dm.face == null ? "" : dm.face;
+                String out;
+                try {
+                    if (f.length() > 0) AvatarCache.cache(MainActivity.this, f);
+                    out = "{\"faceLocal\":" + JSONObject.quote(
+                            f.length() > 0 ? AvatarCache.dataUrl(MainActivity.this) : "") + "}";
+                } catch (Exception e) {
+                    out = "{\"faceLocal\":\"\"}";
+                }
+                cb(id, out);
             }).start();
         }
 
@@ -577,7 +669,12 @@ public class MainActivity extends android.app.Activity {
                 BiliApi.cookie = cookie;
                 JSONObject nav = BiliApi.nav();
                 if (nav.optBoolean("isLogin", false)) {
-                    dm.saveCookie(cookie, nav.optString("uname"), nav.optString("face"));
+                    String f = nav.optString("face");
+                    dm.saveCookie(cookie, nav.optString("uname"), f);
+                    if (f.length() > 0) {
+                        AvatarCache.cache(MainActivity.this, f);
+                        try { nav.put("faceLocal", AvatarCache.dataUrl(MainActivity.this)); } catch (Exception ignored) {}
+                    }
                 }
                 cb(id, nav.toString());
             }).start();

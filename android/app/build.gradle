@@ -47,8 +47,8 @@ android {
         applicationId "com.evilflower.bilisave"
         minSdk 24
         targetSdk 34
-        versionCode 40
-        versionName "1.4.1"
+        versionCode 56
+        versionName "1.4.2"
     }
 
     if (releaseSigningReady) {

@@ -174,6 +174,11 @@ public class LoginActivity extends Activity {
             String face = nav.optString("face");
             DownloadManager dm = DownloadManager.get(LoginActivity.this);
             dm.saveCookie(cookie, uname, face);
+            // 头像另开线程缓存到本地，不拖慢登录完成
+            if (face.length() > 0) {
+                final android.content.Context appCtx = getApplicationContext();
+                new Thread(() -> AvatarCache.cache(appCtx, face)).start();
+            }
             final String u = uname;
             runOnUiThread(() -> {
                 tip.setText(u.length() > 0 ? ("已登录：" + u) : "登录成功");

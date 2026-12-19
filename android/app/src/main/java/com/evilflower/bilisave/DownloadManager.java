@@ -41,6 +41,8 @@ public class DownloadManager {
         public String note = "";
         public String kind = "video";
         public String bvid = "";
+        public String url = "";          // kind=url（自定义下载）时的下载直链
+        public String fileName = "";     // kind=url 时导出的文件名（含扩展名）
         public long cid, ep, aid;
         public int qn = 80;
         public boolean audioOnly = false;
@@ -199,6 +201,7 @@ public class DownloadManager {
             o.put("isLogin", BiliApi.hasLogin());
             o.put("uname", uname);
             o.put("face", face);
+            o.put("faceLocal", face.length() > 0 ? AvatarCache.dataUrl(ctx) : "");
             o.put("dir", "Download/bili-saver");
             // 版本号一律从安装包读，避免代码里写死和 build.gradle 对不上
             String ver = "?";
@@ -241,6 +244,7 @@ public class DownloadManager {
         face = "";
         BiliApi.cookie = "";
         BiliApi.buvidReset();
+        AvatarCache.clear(ctx);
         sp.edit().putString("cookie", "").putString("uname", "").putString("face", "").apply();
         try {
             android.webkit.CookieManager.getInstance().removeAllCookies(null);
@@ -286,6 +290,88 @@ public class DownloadManager {
         return out.toString();
     }
 
+    /** 自定义下载：任意 http/https 直链加入队列。返回 {ok, id} 或 {ok:false, msg} */
+    public String addUrl(String url, String name) {
+        JSONObject out = new JSONObject();
+        try {
+            String u = url == null ? "" : url.trim();
+            if (!u.startsWith("http://") && !u.startsWith("https://")) {
+                out.put("ok", false);
+                out.put("msg", "请输入 http/https 开头的下载链接");
+                return out.toString();
+            }
+            String guess = guessFileName(u);
+            String fn = cleanFileName(name);
+            if (fn.length() > 0) {
+                if (fn.indexOf('.') < 0) {
+                    int dot = guess.lastIndexOf('.');
+                    if (dot > 0) fn = fn + guess.substring(dot);
+                }
+            } else {
+                fn = guess;
+            }
+            Task t = new Task();
+            t.id = "T" + System.currentTimeMillis() % 100000 + "_" + seq.getAndIncrement();
+            t.kind = "url";
+            t.url = u;
+            t.fileName = fn;
+            t.name = fn;
+            t.sub = "自定义下载";
+            t.quality = "直链";
+            t.qn = 0;
+            tasks.put(t.id, t);
+            AppLog.i("Task", "加入任务 " + t.id + " kind=url host=" + AppLog.host(u));
+            submit(t);
+            DownloadService.start(ctx);
+            out.put("ok", true);
+            out.put("id", t.id);
+        } catch (Exception e) {
+            try {
+                out.put("ok", false);
+                out.put("msg", e.getMessage() == null ? "添加失败" : e.getMessage());
+            } catch (Exception ignored) {}
+        }
+        return out.toString();
+    }
+
+    /** 从链接路径推断文件名（URL 解码后清理非法字符） */
+    static String guessFileName(String url) {
+        try {
+            String path = new java.net.URL(url).getPath();
+            if (path != null && path.length() > 0) {
+                int slash = path.lastIndexOf('/');
+                String last = slash >= 0 ? path.substring(slash + 1) : path;
+                String dec = java.net.URLDecoder.decode(last, "UTF-8");
+                String s = cleanFileName(dec);
+                if (s.length() > 0) return s;
+            }
+        } catch (Exception ignored) {}
+        return "download";
+    }
+
+    /** 清理成合法文件名（去掉路径分隔符与非法字符；超长时保留扩展名截断） */
+    static String cleanFileName(String s) {
+        if (s == null) return "";
+        String r = s.replaceAll("[\\\\/:*?\"<>|\\r\\n\\t]", "_").trim();
+        while (r.startsWith(".")) r = r.substring(1);
+        if (r.length() > 120) {
+            int dot = r.lastIndexOf('.');
+            String ext = (dot > 0 && r.length() - dot <= 12) ? r.substring(dot) : "";
+            r = r.substring(0, Math.max(1, 120 - ext.length())) + ext;
+        }
+        return r;
+    }
+
+    private static String mimeOf(String fn) {
+        int dot = fn.lastIndexOf('.');
+        if (dot > 0 && dot < fn.length() - 1) {
+            String ext = fn.substring(dot + 1).toLowerCase(Locale.ROOT);
+            String m = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
+            if (m != null && m.length() > 0) return m;
+        }
+        return "application/octet-stream";
+    }
+
     private void submit(final Task t) {
         t.status = "wait";
         pool.execute(() -> run(t));
@@ -304,6 +390,10 @@ public class DownloadManager {
         String outExt = ".mp4";
         t.files.clear();
         try {
+            if ("url".equals(t.kind)) {
+                runUrlTask(t, t0);
+                return;
+            }
             t.status = "parse";
             if (t.cid <= 0 && "video".equals(t.kind) && t.bvid != null && t.bvid.length() > 0) {
                 // 收藏夹等列表接口不返回 cid，下载前按 bvid 取第 1P 的 cid
@@ -484,6 +574,72 @@ public class DownloadManager {
         }
     }
 
+    /** 自定义下载（任意 http/https 直链）：探测大小 → 多线程 / 断点续传下载 → 按文件名导出 */
+    private void runUrlTask(Task t, long t0) throws Exception {
+        Fetcher.Cancel cc = () -> t.cancelled;
+        final java.util.concurrent.atomic.AtomicLong acc = new java.util.concurrent.atomic.AtomicLong(0);
+        Fetcher.Progress pg = new Fetcher.Progress() {
+            public void add(long n) { t.done = acc.addAndGet(n); }
+            public void resume(long n) { t.done = acc.addAndGet(n); t.lastDone += n; }
+        };
+        t.status = "download";
+        File raw = new File(tmpDir, t.id + "_raw");
+        long sz = Fetcher.probePlain(t.url, null);
+        if (sz > 0) t.total = sz;
+        try {
+            Fetcher.downloadPlain(t.url, raw, null, threads, pg, cc);
+        } catch (Exception e) {
+            if (t.cancelled) throw new Exception("已取消");
+            // 403 / 401 常见于防盗链：带上该链接的来源站（Referer = 协议 + 域名）再试一次
+            if (isHotlinkBlock(e)) {
+                String ref = originOf(t.url);
+                AppLog.w("Task", t.id + " 直链返回 " + e.getMessage() + "，疑似防盗链，带 Referer 重试");
+                acc.set(0);
+                t.done = 0;
+                t.lastDone = 0;
+                t.total = 0;
+                long sz2 = Fetcher.probePlain(t.url, ref);
+                if (sz2 > 0) t.total = sz2;
+                Fetcher.downloadPlain(t.url, raw, ref, threads, pg, cc);
+            } else {
+                throw e;
+            }
+        }
+        if (t.cancelled) throw new Exception("已取消");
+        String fn = (t.fileName == null || t.fileName.length() == 0) ? guessFileName(t.url) : t.fileName;
+        String[] res = export(raw, fn, mimeOf(fn));
+        t.filePath = res[0];
+        t.uri = res[1];
+        trackExported(t, res);
+        t.status = "done";
+        t.done = raw.length();
+        if (t.total <= 0) t.total = t.done;
+        t.speed = 0;
+        AppLog.i("Task", "任务完成 " + t.id + " kind=url bytes=" + t.done
+                + " 耗时=" + ((System.currentTimeMillis() - t0) / 1000) + "s");
+        persistDone();
+    }
+
+    /** 是否像防盗链拦截（401 / 403 / 400） */
+    private static boolean isHotlinkBlock(Exception e) {
+        String m = e.getMessage();
+        if (m == null) return false;
+        return m.contains("HTTP 403") || m.contains("HTTP 401") || m.contains("HTTP 400");
+    }
+
+    /** 链接的来源站：scheme://host/（防盗链重试时的 Referer） */
+    static String originOf(String url) {
+        try {
+            java.net.URL u = new java.net.URL(url);
+            String host = u.getHost();
+            if (host == null || host.length() == 0) return null;
+            int port = u.getPort();
+            return u.getProtocol() + "://" + host + (port > 0 ? ":" + port : "") + "/";
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     /** 删除任务在缓存目录里的全部临时文件（含 .tmp / .partN 分片） */
     private void cleanupTmp(Task t) {
         if (t == null || tmpDir == null) return;
@@ -617,6 +773,7 @@ public class DownloadManager {
                 o.put("sub", t.sub);
                 o.put("bvid", t.bvid);
                 o.put("cid", t.cid);
+                o.put("kind", t.kind);
                 o.put("status", t.status);
                 o.put("statusText", statusText(t.status));
                 o.put("quality", t.quality);
