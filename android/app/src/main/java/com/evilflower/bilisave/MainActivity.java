@@ -712,7 +712,7 @@ public class MainActivity extends android.app.Activity {
 
         // ---------------------------------------------------------------- 应用内下载更新 + 系统安装
 
-        /** 下载新版本 APK 到 cache/update/（先试 url，失败再试服务器备用地址；支持 .part 续传） */
+        /** 下载新版本 APK 到 cache/update/（先试服务器备用地址，失败再试 GitHub 地址；支持 .part 续传） */
         @JavascriptInterface
         public void downloadUpdate(String id, String url, String fallback, String name) {
             new Thread(() -> {
@@ -733,7 +733,8 @@ public class MainActivity extends android.app.Activity {
                     }
                     Exception last = null;
                     boolean ok = false;
-                    String[] urls = {url, fallback};
+                    // 优先走自建更新服务器（国内直连稳定），失败再回退 GitHub 下载地址
+                    String[] urls = {fallback, url};
                     for (String u : urls) {
                         if (u == null || u.length() == 0) continue;
                         try {
