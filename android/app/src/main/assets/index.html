@@ -281,6 +281,9 @@
     margin-top:-8px;background:#fff;border:0;box-shadow:0 1px 4px rgba(24,25,28,.3),0 0 0 1px rgba(24,25,28,.05);
     transition:transform .16s var(--spring)}
   .dmrange::-webkit-slider-thumb:active{transform:scale(1.18)}
+  /* 弹幕显示区域：10% / 25% / 50% / 75% / 100% 五段 */
+  .dmaresel{display:flex;width:100%;flex:1 1 auto}
+  .dmaresel button{flex:1;padding:7px 0;text-align:center}
   .stepper{display:flex;align-items:center;gap:0;border:1px solid var(--line);border-radius:9px;overflow:hidden}
   .stepper button{width:34px;height:32px;border:0;background:#F7F7F9;font-size:17px;color:#61666D;
                   transition:background .16s var(--ease-out),transform .18s var(--spring)}
@@ -1006,7 +1009,7 @@ if (typeof Native === 'undefined') {
     var tasks = [];
     return {
       config: function () {
-        return JSON.stringify({ threads: 8, maxTask: 2, qn: 80, danmaku: false, autoSave: true, codec: 'auto', mode: 'both', danmakuMode: 'burn', dmOpacity: 100, isLogin: false, uname: '', face: '', faceLocal: '', version: '1.0.0', versionCode: 1 });
+        return JSON.stringify({ threads: 8, maxTask: 2, qn: 80, danmaku: false, autoSave: true, codec: 'auto', mode: 'both', danmakuMode: 'burn', dmOpacity: 100, dmArea: 50, isLogin: false, uname: '', face: '', faceLocal: '', version: '1.0.0', versionCode: 1 });
       },
       cacheAvatar: function (id) { setTimeout(function () { window.__cb(id, '{"faceLocal":""}'); }, 50); },
       hitokoto: function (id) { setTimeout(function () {
@@ -1198,7 +1201,7 @@ function sync(method) {
 ============================================================ */
 var S = {
   tab: 'parse',
-  cfg: { threads: 8, maxTask: 2, qn: 80, danmaku: false, autoSave: true, codec: 'auto', mode: 'both', danmakuMode: 'burn', dmOpacity: 100 },
+  cfg: { threads: 8, maxTask: 2, qn: 80, danmaku: false, autoSave: true, codec: 'auto', mode: 'both', danmakuMode: 'burn', dmOpacity: 100, dmArea: 50 },
   parsed: null,
   qnList: null,     // 当前视频真实可选的清晰度（接口返回），null 表示还没拿到
   sizes: {},        // 当前解析对象：qn -> { loading | ok, bytes, abytes, vbps, abps, dur, need }
@@ -2068,6 +2071,10 @@ function normOpacity(v) {
   if (!(v >= 10)) v = 100;      // 没设过 / 非法值 → 100%
   return Math.max(10, Math.min(100, v));
 }
+function normArea(v) {
+  v = parseInt(v, 10);
+  return (v === 10 || v === 25 || v === 75 || v === 100) ? v : 50;
+}
 function dmOpacityOn() {
   return !!S.cfg.danmaku && S.cfg.danmakuMode !== 'xml';
 }
@@ -2082,6 +2089,8 @@ function applyDmOpacityUi() {
   }
   if (lab) lab.textContent = v + '%';
   if (box) box.classList.toggle('dim', !dmOpacityOn());
+  var abox = $('#dmAreaBox');
+  if (abox) abox.classList.toggle('dim', !dmOpacityOn());
 }
 
 /* 解析页只列 H.264 / H.265 / AV1：设置里的「自动」在选流上等同优先 H.264，这里按 H.264 高亮 */
@@ -2180,6 +2189,15 @@ function renderResult() {
     + '<span class="dmval" id="dmOpacityVal">' + opVal + '%</span></div>'
     + '<input type="range" id="dmOpacity" class="dmrange" min="10" max="100" step="5" value="' + opVal + '"'
     + ' aria-label="弹幕不透明度"></div>';
+  var arVal = normArea(S.cfg.dmArea);
+  html += '<div class="dmop dmarea' + (dmOpacityOn() ? '' : ' dim') + '" id="dmAreaBox">'
+    + '<div class="dmhead"><div class="lab">弹幕显示区域</div>'
+    + '<span class="dmval" id="dmAreaVal">' + arVal + '%</span></div>'
+    + '<div class="modesel dmaresel" id="dmAreaSel">';
+  [10, 25, 50, 75, 100].forEach(function (p) {
+    html += '<button data-a="' + p + '" class="' + (p === arVal ? 'on' : '') + '">' + p + '%</button>';
+  });
+  html += '</div></div>';
   html += '</div>';
 
   // 分组
@@ -2278,6 +2296,20 @@ function renderResult() {
     opEl.addEventListener('input', function () { onOpacity(false); });
     opEl.addEventListener('change', function () { onOpacity(true); });
   }
+  var arSel = $('#dmAreaSel');
+  if (arSel) arSel.addEventListener('click', function (e) {
+    if (!dmOpacityOn()) return;
+    var b = e.target.closest('button[data-a]');
+    if (!b) return;
+    var p = normArea(b.dataset.a);
+    S.cfg.dmArea = p;
+    $$('#dmAreaSel button').forEach(function (x) {
+      x.classList.toggle('on', parseInt(x.dataset.a, 10) === p);
+    });
+    var lab = $('#dmAreaVal');
+    if (lab) lab.textContent = p + '%';
+    syncCfg();
+  });
   applyDmOpacityUi();
   updateChips();
 }
@@ -2344,6 +2376,7 @@ $('#btnStart').addEventListener('click', async function () {
       danmaku: !!S.cfg.danmaku,
       danmakuMode: S.cfg.danmakuMode === 'xml' ? 'xml' : 'burn',
       dmOpacity: normOpacity(S.cfg.dmOpacity),
+      dmArea: normArea(S.cfg.dmArea),
       title: it.task || buildName(it),
       sub: it.sub || S.parsed.title
     };
@@ -2656,6 +2689,11 @@ var LIMIT = { threads: [1, 16], maxTask: [1, 4] };
 /* 更新日志：新版本往下加一条，v 必须和 build.gradle 的 versionName 一致（首页/日志里的"当前"靠它对齐） */
 var CHANGELOG = [
   {
+    v: '1.5.1', d: '2026-12-22', items: [
+      '新增：弹幕显示区域可选 10% / 25% / 50% / 75% / 100%（默认 50%），合成弹幕仅在画面顶部所选区域内显示'
+    ]
+  },
+  {
     v: '1.5.0', d: '2026-12-21', items: [
       '新增：设置「视频编码」支持自动 / H.264 / H.265 / AV1；解析页可直接切换 H.264 / H.265 / AV1，体积预估随编码更新',
       '新增：下载内容可选「视频+音频 / 仅视频 / 仅音频」，设置与解析页均可切换，体积预估随模式更新',
@@ -2794,7 +2832,8 @@ function syncCfg() {
     danmaku: !!c.danmaku, autoSave: !!c.autoSave,
     codec: c.codec || 'auto', mode: c.mode || 'both',
     danmakuMode: c.danmakuMode === 'xml' ? 'xml' : 'burn',
-    dmOpacity: normOpacity(c.dmOpacity)
+    dmOpacity: normOpacity(c.dmOpacity),
+    dmArea: normArea(c.dmArea)
   }));
 }
 
@@ -3982,7 +4021,8 @@ var QUOTE_TIPS = [
   '「视频编码」默认 H.264 兼容性最好；同清晰度想更小体积可在设置里选 H.265 或 AV1',
   '设置里可把默认下载内容改成「仅视频」：不下音轨、不合并，长视频更快出片',
   '合成弹幕时，在解析页「弹幕处理」下方拖动滑条可调节弹幕不透明度，想让画面清爽一点调到 50% 左右即可',
-  '解析页的「视频编码」可以直接切换 H.264 / H.265 / AV1，和设置里的默认值同步，切完体积预估会按新编码重算'
+  '解析页的「视频编码」可以直接切换 H.264 / H.265 / AV1，和设置里的默认值同步，切完体积预估会按新编码重算',
+  '合成弹幕时可在解析页调节「弹幕显示区域」（10% / 25% / 50% / 75% / 100%，默认 50%），区域越小越不挡画面'
 ];
 function pickTip(except) {
   var arr = QUOTE_TIPS.filter(function (x) { return x !== except; });
@@ -4134,6 +4174,7 @@ function warmPages() {
       codec: c.codec || 'auto', mode: c.mode || 'both',
       danmakuMode: c.danmakuMode === 'xml' ? 'xml' : 'burn',
       dmOpacity: normOpacity(c.dmOpacity),
+      dmArea: normArea(c.dmArea),
       isLogin: !!c.isLogin, uname: c.uname || '', face: c.face || '',
       faceLocal: c.faceLocal || '',
       version: c.version || '', versionCode: c.versionCode || ''

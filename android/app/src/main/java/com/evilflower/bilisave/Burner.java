@@ -93,14 +93,14 @@ public class Burner {
             "}\n";
 
     /** 合成到临时文件；失败自动删除不完整的输出 */
-    public static boolean burn(String srcPath, String xml, String outPath, int opacity, Progress pg, Cancel cc) {
+    public static boolean burn(String srcPath, String xml, String outPath, int opacity, int area, Progress pg, Cancel cc) {
         MediaMuxer mux = null;
         File out = new File(outPath);
         try {
             //noinspection ResultOfMethodCallIgnored
             if (out.exists()) out.delete();
             mux = new MediaMuxer(outPath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
-            boolean ok = doBurn(mux, srcPath, xml, opacity, pg, cc);
+            boolean ok = doBurn(mux, srcPath, xml, opacity, area, pg, cc);
             if (!ok) {
                 //noinspection ResultOfMethodCallIgnored
                 try { out.delete(); } catch (Exception ignored) {}
@@ -118,12 +118,12 @@ public class Burner {
     }
 
     /** 合成并直接写入已打开的 FileDescriptor（API 26+，系统「下载」目录文件）；失败由调用方删除半成品 */
-    public static boolean burnToFd(String srcPath, String xml, FileDescriptor fd, int opacity, Progress pg, Cancel cc) {
+    public static boolean burnToFd(String srcPath, String xml, FileDescriptor fd, int opacity, int area, Progress pg, Cancel cc) {
         if (Build.VERSION.SDK_INT < 26 || fd == null) return false;
         MediaMuxer mux = null;
         try {
             mux = new MediaMuxer(fd, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
-            return doBurn(mux, srcPath, xml, opacity, pg, cc);
+            return doBurn(mux, srcPath, xml, opacity, area, pg, cc);
         } catch (Throwable t) {
             AppLog.w("Burner", "直接写入合成失败: " + t.getClass().getSimpleName()
                     + (t.getMessage() == null ? "" : " " + t.getMessage()));
@@ -133,7 +133,7 @@ public class Burner {
         }
     }
 
-    private static boolean doBurn(MediaMuxer mux, String srcPath, String xml, int opacity, Progress pg, Cancel cc)
+    private static boolean doBurn(MediaMuxer mux, String srcPath, String xml, int opacity, int area, Progress pg, Cancel cc)
             throws Exception {
         final long tStart = System.currentTimeMillis();
         MediaExtractor ve = null, ae = null;
@@ -174,7 +174,7 @@ public class Burner {
             } catch (Exception ignored) {}
 
             // 2. 解析弹幕并排版；没有可渲染弹幕就不转码
-            overlay = new Overlay(xml, width, height, opacity);
+            overlay = new Overlay(xml, width, height, opacity, area);
             if (overlay.items.isEmpty()) {
                 AppLog.w("Burner", "没有可合成的弹幕");
                 return false;
@@ -440,6 +440,7 @@ public class Burner {
             if (pg != null) pg.onProgress(100);
             AppLog.i("Burner", "弹幕合成完成 " + width + "x" + height + " 帧=" + frames
                     + " 弹幕=" + overlay.items.size() + " 不透明度=" + opacity + "%"
+                    + " 显示区域=" + area + "%"
                     + " 码率=" + bitrate
                     + " 耗时=" + (System.currentTimeMillis() - tStart) + "ms");
             return true;
@@ -589,15 +590,17 @@ public class Burner {
         final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
         final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
         final int strokeAlpha, fillAlpha;   // 由「弹幕不透明度」换算出的描边/填充 alpha（0–255）
+        final int areaPct;            // 弹幕显示区域：画面顶部百分比（10 / 25 / 50 / 75 / 100）
         final float speed;            // 滚动弹幕统一移速（px/s），避免宽弹幕追上窄弹幕
         int firstActive = 0;
 
-        Overlay(String xml, int w, int h, int opacity) {
+        Overlay(String xml, int w, int h, int opacity, int area) {
             W = w;
             H = h;
             int op = opacity <= 0 ? 100 : Math.max(10, Math.min(100, opacity));
             strokeAlpha = Math.max(4, Math.round(0xCC * op / 100f));
             fillAlpha = Math.max(6, Math.round(0xFF * op / 100f));
+            areaPct = (area == 10 || area == 25 || area == 75 || area == 100) ? area : 50;
             speed = w / 6.0f;
             bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
             canvas = new Canvas(bitmap);
@@ -670,9 +673,11 @@ public class Burner {
             if (scale > 2.2f) scale = 2.2f;
             float baseFont = 25f * scale;
             float laneH = baseFont * 1.42f;
-            float topMargin = H * 0.015f;
-            float bottomMargin = H * 0.07f;
-            int lanes = Math.max(1, (int) ((H - topMargin - bottomMargin - laneH) / laneH) + 1);
+            // 弹幕只在画面顶部「显示区域」内排版：滚动、顶部、底部弹幕都不超出该区域
+            float areaH = H * areaPct / 100f;
+            float topMargin = areaH * 0.015f;
+            float bottomMargin = areaH * 0.07f;
+            int lanes = Math.max(1, (int) ((areaH - topMargin - bottomMargin - laneH) / laneH) + 1);
             // 滚动弹幕与顶部固定弹幕共用一组车道（互不遮挡）；底部固定弹幕单独占底部车道
             float[] scrollNext = new float[lanes];   // 该车道下一条滚动弹幕最早可起步的时间
             float[] scrollEnd = new float[lanes];    // 该车道最后一条滚动弹幕完全离场的时间
@@ -718,7 +723,7 @@ public class Burner {
                         bottomFree[lane] = t + 4.0f;
                         it.dur = 4.0f;
                         it.lane = lane;
-                        float laneTop = H - bottomMargin - (lane + 1) * laneH;
+                        float laneTop = areaH - bottomMargin - (lane + 1) * laneH;
                         it.y = laneTop + laneH * 0.5f + it.fontPx * 0.36f;
                         it.x0 = Math.max(2f, (W - it.width) / 2f);
                     }

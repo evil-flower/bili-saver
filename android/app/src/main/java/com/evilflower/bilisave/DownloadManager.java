@@ -51,6 +51,7 @@ public class DownloadManager {
         public boolean danmaku = false;      // 该任务是否同时处理弹幕
         public String danmakuMode = "burn";  // 弹幕处理：xml 保存为 XML / burn 合成到视频内（默认）
         public int dmOpacity = 100;          // 合成弹幕的不透明度 10–100（%）
+        public int dmArea = 50;              // 合成弹幕显示区域：画面顶部 10 / 25 / 50 / 75 / 100（%）
         public volatile String stage = "";   // merge 阶段细分：burn = 正在合成弹幕
         public volatile int mergePct = -1;   // 合并 / 合成进度 0–100（-1 表示未在进行）
         public long done, total;
@@ -80,6 +81,7 @@ public class DownloadManager {
     public String mode = "both";      // 默认下载内容：both 视频+音频 / video 仅视频 / audio 仅音频
     public String danmakuMode = "burn"; // 弹幕处理：xml 保存为 XML / burn 合成到视频内（默认合成）
     public int dmOpacity = 100;       // 合成弹幕的不透明度 10–100（%），默认 100%
+    public int dmArea = 50;          // 合成弹幕显示区域：画面顶部 10/25/50/75/100（%），默认 50%
     public String cookie = "";
     public String uname = "";
     public String face = "";
@@ -102,6 +104,7 @@ public class DownloadManager {
         mode = normMode(sp.getString("mode", "both"));
         danmakuMode = normDmMode(sp.getString("danmakuMode", "burn"));
         dmOpacity = normOpacity(sp.getInt("dmOpacity", 100));
+        dmArea = normArea(sp.getInt("dmArea", 50));
         cookie = sp.getString("cookie", "");
         uname = sp.getString("uname", "");
         face = sp.getString("face", "");
@@ -189,7 +192,7 @@ public class DownloadManager {
         } catch (Exception ignored) {}
     }
 
-    public void saveConfig(int th, int mt, int q, boolean dm, boolean as, String c, String m, String dmm, int dmo) {
+    public void saveConfig(int th, int mt, int q, boolean dm, boolean as, String c, String m, String dmm, int dmo, int dma) {
         threads = Math.max(1, Math.min(16, th));
         maxTask = Math.max(1, Math.min(4, mt));
         qn = q;
@@ -199,16 +202,18 @@ public class DownloadManager {
         mode = normMode(m);
         danmakuMode = normDmMode(dmm);
         dmOpacity = normOpacity(dmo);
+        dmArea = normArea(dma);
         sp.edit().putInt("threads", threads).putInt("maxTask", maxTask).putInt("qn", qn)
                 .putBoolean("danmaku", danmaku).putBoolean("autoSave", autoSave)
                 .putString("codec", codec).putString("mode", mode)
-                .putString("danmakuMode", danmakuMode).putInt("dmOpacity", dmOpacity).apply();
+                .putString("danmakuMode", danmakuMode).putInt("dmOpacity", dmOpacity)
+                .putInt("dmArea", dmArea).apply();
         ExecutorService old = pool;
         pool = Executors.newFixedThreadPool(maxTask);
         old.shutdown();
         AppLog.i("Config", "配置更新 threads=" + threads + " maxTask=" + maxTask + " qn=" + qn
                 + " danmaku=" + danmaku + " autoSave=" + autoSave + " codec=" + codec + " mode=" + mode
-                + " danmakuMode=" + danmakuMode + " dmOpacity=" + dmOpacity);
+                + " danmakuMode=" + danmakuMode + " dmOpacity=" + dmOpacity + " dmArea=" + dmArea);
     }
 
     static String normCodec(String c) {
@@ -229,6 +234,11 @@ public class DownloadManager {
         return Math.max(10, Math.min(100, v));
     }
 
+    /** 弹幕显示区域：与 B 站一致，只接受 10 / 25 / 50 / 75 / 100（%），其它回退 50 */
+    static int normArea(int v) {
+        return (v == 10 || v == 25 || v == 75 || v == 100) ? v : 50;
+    }
+
     public String configJson() {
         JSONObject o = new JSONObject();
         try {
@@ -242,6 +252,7 @@ public class DownloadManager {
             o.put("mode", mode);
             o.put("danmakuMode", danmakuMode);
             o.put("dmOpacity", dmOpacity);
+            o.put("dmArea", dmArea);
             o.put("isLogin", BiliApi.hasLogin());
             o.put("uname", uname);
             o.put("face", face);
@@ -320,11 +331,13 @@ public class DownloadManager {
                 t.danmaku = it.has("danmaku") ? it.optBoolean("danmaku", false) : danmaku;
                 t.danmakuMode = normDmMode(it.optString("danmakuMode", danmakuMode));
                 t.dmOpacity = normOpacity(it.optInt("dmOpacity", dmOpacity));
+                t.dmArea = normArea(it.optInt("dmArea", dmArea));
                 t.total = 0;
                 AppLog.i("Task", "加入任务 " + t.id + " kind=" + t.kind + " bvid=" + t.bvid
                         + " cid=" + t.cid + " ep=" + t.ep + " qn=" + t.qn + " audioOnly=" + t.audioOnly
                         + " videoOnly=" + t.videoOnly + " codec=" + t.codec
-                        + " danmaku=" + t.danmaku + "/" + t.danmakuMode + " opacity=" + t.dmOpacity);
+                        + " danmaku=" + t.danmaku + "/" + t.danmakuMode + " opacity=" + t.dmOpacity
+                        + " area=" + t.dmArea);
                 tasks.put(t.id, t);
                 ids.put(t.id);
                 submit(t);
@@ -608,7 +621,8 @@ public class DownloadManager {
                 t.stage = "burn";
                 t.mergePct = 0;
                 long burnStart = System.currentTimeMillis();
-                AppLog.i("Task", t.id + " 开始合成弹幕 " + t.quality + " 不透明度=" + t.dmOpacity + "%");
+                AppLog.i("Task", t.id + " 开始合成弹幕 " + t.quality + " 不透明度=" + t.dmOpacity
+                        + "% 显示区域=" + t.dmArea + "%");
                 burnedDirect = tryBurnDirect(t, base, resultFile.getAbsolutePath(), dmXml);
                 if (t.cancelled) {
                     if (burnedDirect) discardDirect(t);
@@ -619,7 +633,7 @@ public class DownloadManager {
                 } else {
                     File burnedFile = new File(tmpDir, t.id + "_burn.mp4");
                     if (Burner.burn(resultFile.getAbsolutePath(), dmXml, burnedFile.getAbsolutePath(),
-                            t.dmOpacity, pct -> t.mergePct = pct, () -> t.cancelled)) {
+                            t.dmOpacity, t.dmArea, pct -> t.mergePct = pct, () -> t.cancelled)) {
                         if (t.cancelled) throw new Exception("已取消");
                         resultFile = burnedFile;
                         burned = true;
@@ -918,7 +932,7 @@ public class DownloadManager {
                     ctx.getContentResolver().delete(uri, null, null);
                     return false;
                 }
-                boolean ok = Burner.burnToFd(srcPath, xml, pfd.getFileDescriptor(), t.dmOpacity,
+                boolean ok = Burner.burnToFd(srcPath, xml, pfd.getFileDescriptor(), t.dmOpacity, t.dmArea,
                         pct -> t.mergePct = pct, () -> t.cancelled);
                 try { pfd.close(); } catch (Exception ignored) {}
                 pfd = null;
@@ -959,7 +973,7 @@ public class DownloadManager {
             }
             //noinspection ResultOfMethodCallIgnored
             if (dest.exists()) dest.delete();
-            if (!Burner.burn(srcPath, xml, dest.getAbsolutePath(), t.dmOpacity,
+            if (!Burner.burn(srcPath, xml, dest.getAbsolutePath(), t.dmOpacity, t.dmArea,
                     pct -> t.mergePct = pct, () -> t.cancelled) || t.cancelled) {
                 //noinspection ResultOfMethodCallIgnored
                 dest.delete();

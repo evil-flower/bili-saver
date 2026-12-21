@@ -375,7 +375,8 @@ public class MainActivity extends android.app.Activity {
                         o.optInt("qn", 80), o.optBoolean("danmaku", false),
                         o.optBoolean("autoSave", true),
                         o.optString("codec", "auto"), o.optString("mode", "both"),
-                        o.optString("danmakuMode", "burn"), o.optInt("dmOpacity", 100));
+                        o.optString("danmakuMode", "burn"), o.optInt("dmOpacity", 100),
+                        o.optInt("dmArea", 50));
             } catch (Exception ignored) {}
         }
 
