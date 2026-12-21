@@ -260,6 +260,7 @@
   .modesel button:active{transform:scale(.93)}
   /* 未开弹幕开关时：选项仍显示但置灰不可点 */
   .frow.dim,.hint.dim,.dmop.dim{opacity:.42;pointer-events:none}
+  .frow.sub{padding-left:16px}
   /* DRM 加密内容警示：整块红色提示，文字加粗放大 */
   .drm-alert{display:flex;align-items:flex-start;gap:10px;margin-top:10px;padding:11px 12px;
     background:#FFF0F2;border:1px solid #FFBBC6;border-radius:12px;box-shadow:0 4px 12px -6px rgba(245,68,91,.35)}
@@ -792,6 +793,14 @@
     <h3>检查更新 <span class="tip" id="updTip">自动检测</span></h3>
     <div class="upd-check" id="updState">每次启动自动检查 GitHub 上的新版本</div>
     <button class="btn" id="btnCheckUpdate" style="width:100%;margin-top:12px">检查更新</button>
+    <div class="frow" id="updNoAutoRow" style="margin-top:12px;padding:12px 0;border-top:1px solid #F5F5F7">
+      <div class="lab">不再自动检查更新<small>仍可点击「检查更新」手动检查</small></div>
+      <div class="switch" id="swUpdNoAuto"><i></i></div>
+    </div>
+    <div class="frow sub" id="updNoMinorRow" style="padding:12px 0 2px">
+      <div class="lab" style="font-size:13.5px">仅不再接收小版本更新<small>仅跳过小版本号（末位）增加更新；中版本 / 大版本更新照常提示</small></div>
+      <div class="switch" id="swUpdNoMinor"><i></i></div>
+    </div>
   </div>
 
   <div class="card" id="aboutCard" onclick="openAbout()">
@@ -1009,7 +1018,7 @@ if (typeof Native === 'undefined') {
     var tasks = [];
     return {
       config: function () {
-        return JSON.stringify({ threads: 8, maxTask: 2, qn: 80, danmaku: false, autoSave: true, codec: 'auto', mode: 'both', danmakuMode: 'burn', dmOpacity: 100, dmArea: 50, isLogin: false, uname: '', face: '', faceLocal: '', version: '1.0.0', versionCode: 1 });
+        return JSON.stringify({ threads: 8, maxTask: 2, qn: 80, danmaku: false, autoSave: true, codec: 'auto', mode: 'both', danmakuMode: 'burn', dmOpacity: 100, dmArea: 50, updNoAuto: false, updNoMinor: false, isLogin: false, uname: '', face: '', faceLocal: '', version: '1.0.0', versionCode: 1 });
       },
       cacheAvatar: function (id) { setTimeout(function () { window.__cb(id, '{"faceLocal":""}'); }, 50); },
       hitokoto: function (id) { setTimeout(function () {
@@ -1163,7 +1172,7 @@ if (typeof Native === 'undefined') {
           }));
         }, 300);
       },
-      skipUpdate: function () {},
+      skipUpdate: function () {}, setUpdatePrefs: function () {},
       splashShowing: function () { return false; },
       warmDone: function () {},
       downloadUpdate: function (id, url, fb, name) {
@@ -1201,7 +1210,7 @@ function sync(method) {
 ============================================================ */
 var S = {
   tab: 'parse',
-  cfg: { threads: 8, maxTask: 2, qn: 80, danmaku: false, autoSave: true, codec: 'auto', mode: 'both', danmakuMode: 'burn', dmOpacity: 100, dmArea: 50 },
+  cfg: { threads: 8, maxTask: 2, qn: 80, danmaku: false, autoSave: true, codec: 'auto', mode: 'both', danmakuMode: 'burn', dmOpacity: 100, dmArea: 50, updNoAuto: false, updNoMinor: false },
   parsed: null,
   qnList: null,     // 当前视频真实可选的清晰度（接口返回），null 表示还没拿到
   sizes: {},        // 当前解析对象：qn -> { loading | ok, bytes, abytes, vbps, abps, dur, need }
@@ -2689,6 +2698,12 @@ var LIMIT = { threads: [1, 16], maxTask: [1, 4] };
 /* 更新日志：新版本往下加一条，v 必须和 build.gradle 的 versionName 一致（首页/日志里的"当前"靠它对齐） */
 var CHANGELOG = [
   {
+    v: '1.5.2', d: '2026-12-22', items: [
+      '新增：设置「检查更新」下方新增「不再自动检查更新」「仅不再接收小版本更新」开关（二级仅一级开启时生效）；开启后自动检查仅跳过小版本（末位）更新的提示，中版本 / 大版本更新照常提示；手动「检查更新」不受影响',
+      '优化：启动动画加速并调整衔接——箭头下落与电视放大同时开始，放大过程逐渐变淡；箭头从电视内屏上沿露出尖端开始，完整滑出下边框；消除动画播放掉帧'
+    ]
+  },
+  {
     v: '1.5.1', d: '2026-12-22', items: [
       '新增：弹幕显示区域可选 10% / 25% / 50% / 75% / 100%（默认 50%），合成弹幕仅在画面顶部所选区域内显示'
     ]
@@ -2849,10 +2864,7 @@ function renderSetting() {
   $$('.switch[data-k]').forEach(function (sw) {
     sw.classList.toggle('on', !!c[sw.dataset.k]);
   });
-  if (!_upd && $('#updState') && c.version) {
-    $('#updState').innerHTML = '当前版本 <b>' + esc(verLabel(c.version))
-      + '</b> · 每次启动自动检查 GitHub 上的新版本';
-  }
+  applyUpdateUi(true);
   renderLogin();
   renderLog();
 }
@@ -3128,6 +3140,35 @@ function verLabel(v) {
   return v ? ('v' + v.replace(/^v/i, '')) : '';
 }
 
+function updModeText() {
+  var ver = '<b>' + esc(verLabel(S.cfg.version || '')) + '</b>';
+  var tip = $('#updTip');
+  if (!S.cfg.updNoAuto) {
+    if (tip) tip.textContent = '自动检测';
+    return '当前版本 ' + ver + ' · 每次启动自动检查 GitHub 上的新版本';
+  }
+  if (S.cfg.updNoMinor) {
+    if (tip) tip.textContent = '仅跳小版本';
+    return '当前版本 ' + ver + ' · 不提示小版本更新（中版本 / 大版本照常接收）';
+  }
+  if (tip) tip.textContent = '手动检查';
+  return '当前版本 ' + ver + ' · 已关闭自动检查更新';
+}
+/* 检查更新卡片：一级开关 + 二级开关（二级只在一级开启时可操作）+ 对应状态文案 */
+function applyUpdateUi(resetText) {
+  var a = $('#swUpdNoAuto'), b = $('#swUpdNoMinor'), row = $('#updNoMinorRow');
+  if (a) a.classList.toggle('on', !!S.cfg.updNoAuto);
+  if (b) b.classList.toggle('on', !!S.cfg.updNoMinor);
+  if (row) row.classList.toggle('dim', !S.cfg.updNoAuto);
+  if (resetText !== false && $('#updState') && S.cfg.version) $('#updState').innerHTML = updModeText();
+}
+function saveUpdatePrefs() {
+  try {
+    if (Native.setUpdatePrefs) Native.setUpdatePrefs(
+      S.cfg.updNoAuto ? '1' : '0', S.cfg.updNoMinor ? '1' : '0');
+  } catch (e) {}
+}
+
 function updateState(r) {
   if (!r || !r.ok) return;
   var tip = $('#updTip'), st = $('#updState');
@@ -3135,6 +3176,12 @@ function updateState(r) {
   var cur = verLabel(r.current);
   var src = r.source === 'server' ? '更新服务器' : (r.source === 'github' ? 'GitHub' : '');
   var srcHtml = src ? '<span class="upd-src">来源：' + esc(src) + '</span>' : '';
+  if (r.smallSkipped) {
+    if (tip) tip.textContent = '仅跳小版本';
+    st.innerHTML = '当前版本 <b>' + esc(cur) + '</b> · 已跳过小版本更新 <b>' + esc(verLabel(r.latest)) + '</b>'
+      + srcHtml;
+    return;
+  }
   if (r.hasUpdate) {
     if (tip) tip.textContent = '有新版本';
     st.innerHTML = '发现新版本 <b style="color:var(--pink)">' + esc(verLabel(r.latest)) + '</b>'
@@ -3207,6 +3254,19 @@ $('#btnCheckUpdate').addEventListener('click', function () {
     b.disabled = false;
     b.textContent = old;
   });
+});
+
+/* 一级：不再自动检查更新；二级：仅不再接收小版本更新（只在一级开启时有作用） */
+$('#swUpdNoAuto').addEventListener('click', function () {
+  S.cfg.updNoAuto = !S.cfg.updNoAuto;
+  saveUpdatePrefs();
+  applyUpdateUi(true);
+});
+$('#swUpdNoMinor').addEventListener('click', function () {
+  if (!S.cfg.updNoAuto) return;
+  S.cfg.updNoMinor = !S.cfg.updNoMinor;
+  saveUpdatePrefs();
+  applyUpdateUi(true);
 });
 
 /* 应用内下载进度（Java 下载新版本 APK 时回调） */
@@ -4022,7 +4082,8 @@ var QUOTE_TIPS = [
   '设置里可把默认下载内容改成「仅视频」：不下音轨、不合并，长视频更快出片',
   '合成弹幕时，在解析页「弹幕处理」下方拖动滑条可调节弹幕不透明度，想让画面清爽一点调到 50% 左右即可',
   '解析页的「视频编码」可以直接切换 H.264 / H.265 / AV1，和设置里的默认值同步，切完体积预估会按新编码重算',
-  '合成弹幕时可在解析页调节「弹幕显示区域」（10% / 25% / 50% / 75% / 100%，默认 50%），区域越小越不挡画面'
+  '合成弹幕时可在解析页调节「弹幕显示区域」（10% / 25% / 50% / 75% / 100%，默认 50%），区域越小越不挡画面',
+  '设置 → 检查更新下方可开启「不再自动检查更新」；再开「仅不再接收小版本更新」只跳过末位小版本更新（如 1.5.1 → 1.5.2），1.5.x → 1.6.x 这类中版本更新照常提示，手动检查不受影响'
 ];
 function pickTip(except) {
   var arr = QUOTE_TIPS.filter(function (x) { return x !== except; });
@@ -4175,6 +4236,7 @@ function warmPages() {
       danmakuMode: c.danmakuMode === 'xml' ? 'xml' : 'burn',
       dmOpacity: normOpacity(c.dmOpacity),
       dmArea: normArea(c.dmArea),
+      updNoAuto: !!c.updNoAuto, updNoMinor: !!c.updNoMinor,
       isLogin: !!c.isLogin, uname: c.uname || '', face: c.face || '',
       faceLocal: c.faceLocal || '',
       version: c.version || '', versionCode: c.versionCode || ''

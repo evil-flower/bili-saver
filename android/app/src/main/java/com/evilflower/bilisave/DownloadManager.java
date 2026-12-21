@@ -253,6 +253,8 @@ public class DownloadManager {
             o.put("danmakuMode", danmakuMode);
             o.put("dmOpacity", dmOpacity);
             o.put("dmArea", dmArea);
+            o.put("updNoAuto", UpdateChecker.isNoAuto(ctx));
+            o.put("updNoMinor", UpdateChecker.isNoMinor(ctx));
             o.put("isLogin", BiliApi.hasLogin());
             o.put("uname", uname);
             o.put("face", face);

@@ -129,6 +129,10 @@ public class MainActivity extends android.app.Activity {
             });
             root.addView(splash, new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+            // 正常情况下由首屏预热完成信号（warmDone）触发动画；预热异常时最多等 1s 兜底开播
+            splash.postDelayed(() -> {
+                if (splash != null) splash.start();
+            }, 1000);
         }
         setContentView(root);
         web.loadUrl("file:///android_asset/index.html");
@@ -484,6 +488,11 @@ public class MainActivity extends android.app.Activity {
             runOnUiThread(() -> {
                 warmDone = true;
                 AppLog.i("Splash", "首屏预热完成");
+                // WebView 加载/预热完成后再开播：图标先静态展示，动画期间不再被 WebView 抢 UI 线程
+                // 预热回调后再留 100ms 让 WebView 收尾（onPageFinished / 剪贴板检查）落定，避免开播瞬间掉帧
+                if (splash != null && !revealed) splash.postDelayed(() -> {
+                    if (splash != null) splash.start();
+                }, 100);
                 maybeReveal();
             });
         }
@@ -714,6 +723,14 @@ public class MainActivity extends android.app.Activity {
         @JavascriptInterface
         public void skipUpdate(String version) {
             UpdateChecker.skip(MainActivity.this, version);
+        }
+
+        /** 自动检查更新开关：noAuto=不再自动检查更新；noMinor=仅不再接收小版本更新（一级开启时生效） */
+        @JavascriptInterface
+        public void setUpdatePrefs(String noAuto, String noMinor) {
+            UpdateChecker.setAutoPrefs(MainActivity.this,
+                    "1".equals(noAuto) || "true".equals(noAuto),
+                    "1".equals(noMinor) || "true".equals(noMinor));
         }
 
         // ---------------------------------------------------------------- 应用内下载更新 + 系统安装

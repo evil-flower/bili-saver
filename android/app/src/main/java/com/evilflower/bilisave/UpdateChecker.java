@@ -52,6 +52,8 @@ public class UpdateChecker {
 
     private static final String PREF = "bilisave";
     private static final String KEY_SKIP = "update_skip_ver";
+    private static final String KEY_NO_AUTO = "update_no_auto";     // 不再自动检查更新
+    private static final String KEY_NO_MINOR = "update_no_minor";   // 仅不再接收小版本更新（一级开启时生效；只过滤大.中相同、小版本号增加的更新）
 
     private UpdateChecker() {}
 
@@ -63,6 +65,21 @@ public class UpdateChecker {
         } catch (Exception e) {
             return "";
         }
+    }
+
+    /** 自动检查开关：noAuto=不再自动检查更新；noMinor=仅不再接收小版本更新（仅 noAuto 开启时生效；1.5.x→1.6.x 照常提示） */
+    public static void setAutoPrefs(Context ctx, boolean noAuto, boolean noMinor) {
+        SharedPreferences sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE);
+        sp.edit().putBoolean(KEY_NO_AUTO, noAuto).putBoolean(KEY_NO_MINOR, noMinor).apply();
+        AppLog.i("Update", "自动检查设置：不再自动检查=" + noAuto + " 仅不再接收小版本=" + noMinor);
+    }
+
+    public static boolean isNoAuto(Context ctx) {
+        return ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getBoolean(KEY_NO_AUTO, false);
+    }
+
+    public static boolean isNoMinor(Context ctx) {
+        return ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getBoolean(KEY_NO_MINOR, false);
     }
 
     /** 用户选择「忽略此版本」 */
@@ -85,6 +102,23 @@ public class UpdateChecker {
         SharedPreferences sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE);
         String cur = currentVersion(ctx);
         boolean dev = cur.startsWith("dev.");
+
+        // 自动检查：一级开关「不再自动检查更新」开启且未开二级「仅不再接收小版本更新」→ 完全不联网
+        // 手动检查（manual=true）不受这两个开关影响
+        if (!manual) {
+            boolean noAuto = sp.getBoolean(KEY_NO_AUTO, false);
+            boolean noMinor = sp.getBoolean(KEY_NO_MINOR, false);
+            if (noAuto && !noMinor) {
+                JSONObject o = base(cur, dev);
+                try {
+                    o.put("ok", false);
+                    o.put("autoSkipped", true);
+                    o.put("msg", "已关闭自动检查更新");
+                } catch (Exception ignored) {}
+                AppLog.i("Update", "已关闭自动检查更新，跳过");
+                return o;
+            }
+        }
 
         // 1) 先查 GitHub Releases
         JSONObject gh = checkGitHub(cur, dev, manual, sp);
@@ -173,7 +207,8 @@ public class UpdateChecker {
                     url, apk, apkName, size, published);
             AppLog.i("Update", "检查更新(GitHub): 当前=" + cur + " 最新=" + latest
                     + " 是否有更新=" + out.optBoolean("hasUpdate")
-                    + (out.optBoolean("skip") ? "（已忽略该版本）" : ""));
+                    + (out.optBoolean("skip") ? "（已忽略该版本）" : "")
+                    + (out.optBoolean("smallSkipped") ? "（小版本不提示）" : ""));
             return out;
         } catch (UnknownHostException e) {
             AppLog.w("Update", "检查更新失败(GitHub): 无法联网");
@@ -242,7 +277,8 @@ public class UpdateChecker {
                     url, apk, apkName, size, published);
             AppLog.i("Update", "检查更新(更新服务器): 当前=" + cur + " 最新=" + latest
                     + " 是否有更新=" + out.optBoolean("hasUpdate")
-                    + (out.optBoolean("skip") ? "（已忽略该版本）" : ""));
+                    + (out.optBoolean("skip") ? "（已忽略该版本）" : "")
+                    + (out.optBoolean("smallSkipped") ? "（小版本不提示）" : ""));
             return out;
         } catch (UnknownHostException e) {
             AppLog.w("Update", "更新服务器检查失败: 无法联网");
@@ -270,6 +306,15 @@ public class UpdateChecker {
             String skipVer = sp.getString(KEY_SKIP, "");
             boolean skipped = skipVer.length() > 0 && skipVer.equals(latest);
             boolean hasUpdate = newer && (manual || !skipped);
+            // 一级+二级开关同时开启：自动检查仅跳过「小版本」更新
+            // （大版本.中版本相同、仅末位小版本号增加，如 1.5.1→1.5.2）；中版本/大版本更新照常提示；手动检查不受影响
+            boolean skipSmallOnly = !manual
+                    && sp.getBoolean(KEY_NO_AUTO, false) && sp.getBoolean(KEY_NO_MINOR, false);
+            boolean smallSkipped = false;
+            if (hasUpdate && skipSmallOnly && isSmallUpdate(latest, cur)) {
+                hasUpdate = false;
+                smallSkipped = true;
+            }
 
             out.put("ok", true);
             out.put("hasUpdate", hasUpdate);
@@ -283,6 +328,7 @@ public class UpdateChecker {
             out.put("size", size);
             out.put("publishedAt", published);
             out.put("skip", skipped);
+            out.put("smallSkipped", smallSkipped);
         } catch (Exception ignored) {}
     }
 
@@ -343,6 +389,22 @@ public class UpdateChecker {
         boolean numC = C.length() > 0 && Character.isDigit(C.charAt(0));
         if (!numL || !numC) return false;
         return compareVer(L, C) > 0;
+    }
+
+    /**
+     * 是否「小版本更新」：版本号为 大版本.中版本.小版本（X.Y.Z）。
+     * 仅当大版本、中版本都相同且小版本号增加时为小版本更新（如 1.5.1 → 1.5.2）；
+     * 1.5.x → 1.6.x（中版本变化）与 X → X+1（大版本变化）都不算，照常提示。
+     * 开发版没有正式版本线：视为与最新正式版同中版本线、小版本号 0，因此同线的 1.5.x 正式版按小版本处理，
+     * 而 1.6.0 / 2.0.0 等中/大版本更新照常提示。
+     */
+    static boolean isSmallUpdate(String latest, String cur) {
+        String L = stripV(latest), C = stripV(cur);
+        if (L.length() == 0 || L.startsWith("dev.")) return false;
+        int[] l = parseVer(L);
+        if (C.startsWith("dev.")) return l[2] > 0;
+        int[] c = parseVer(C);
+        return l[0] == c[0] && l[1] == c[1] && l[2] > c[2];
     }
 
     /** a > b 返回正数；相等返回 0；a < b 返回负数 */

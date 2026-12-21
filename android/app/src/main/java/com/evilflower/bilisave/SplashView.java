@@ -4,10 +4,10 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.view.View;
@@ -17,7 +17,7 @@ import android.view.animation.LinearInterpolator;
  * 启动动画（纯白背景 + 粉色矢量图标）：
  *
  *  1. 图标的电视轮廓与箭头淡入落定；
- *  2. 箭头向下滑（加速），从电视下边框「出去」并淡出；
+ *  2. 箭头从电视内屏上沿露出尖端开始，加速向下穿过内屏，完整滑出下边框；
  *  3. 镜头朝空电视内屏加速推进，白色内屏铺满整屏；
  *  4. 动画结束回调，上层淡出白屏并露出应用（缩放落定）。
  *
@@ -45,21 +45,34 @@ public class SplashView extends View {
     // ---- 时间轴（毫秒）----
     private static final long T_INTRO = 170;                  // 图标淡入 + 轻微放大
     private static final long T_ARROW_START = 210;            // 箭头开始下移
-    private static final long T_ARROW_END = T_ARROW_START + 480;
-    private static final long T_ZOOM_START = T_ARROW_END;      // 镜头开始穿过电视
-    private static final long T_ZOOM_END = T_ZOOM_START + 660;
+    private static final long T_ARROW_BASE = 480;             // 箭头下落原速时长（1.0×）
+    private static final float ARROW_SPEED = 1.75f;           // 箭头下落加速倍率
+    private static final long T_ARROW_END = T_ARROW_START + Math.round(T_ARROW_BASE / ARROW_SPEED);
+    private static final long T_ZOOM_START = T_ARROW_START;    // 箭头一开始下落，电视同步开始放大（两段重叠，衔接更连贯）
+    private static final long T_ZOOM_BASE = 660;              // 电视放大原速时长（1.0×）
+    private static final float ZOOM_SPEED = 1.25f;            // 电视放大加速倍率
+    private static final long T_ZOOM_END = T_ZOOM_START + Math.round(T_ZOOM_BASE / ZOOM_SPEED);
     private static final long T_TOTAL = T_ZOOM_END;
 
-    private static final float ARROW_TRAVEL = 235f;            // 箭头下移距离（SVG 单位）
+    // 箭头矢量几何（SVG 单位）：顶边 532.4、下方尖端 851.0；在内屏圆角 clip 内滑动
+    private static final float ARROW_TOP = 532.4f;
+    private static final float ARROW_TIP = 851.0f;
+    private static final float ARROW_START_DY = INNER_RECT.top - ARROW_TIP;   // 起始：尖端刚好在电视内屏上沿（随后露出尖尖）
+    private static final float ARROW_END_DY = INNER_RECT.bottom - ARROW_TOP + 2f; // 结束：整支箭头完整滑出下边框
 
-    private final Drawable tv;
-    private final Drawable arrow;
+    // 矢量图标只栅格化一次，之后每帧仅贴预乘位图：避免逐帧重绘复杂矢量路径造成掉帧
+    private static final int RASTER_SIZE = 1024;
+    private static final RectF DST_RECT = new RectF(0f, 0f, VB, VB);
+
     private final Paint bgPaint;
-    private final Path innerClip = new Path();
+    private final Paint bmpPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
+    private Bitmap tvBmp;
+    private Bitmap arrowBmp;
 
     private float baseScale = 0f;
     private float zoomFinal = 6.5f;
-    private float posMs = 0f;
+    // 预置阶段：图标静态完整显示（等于 intro 结束时刻），等首屏预热完再开始箭头/放大动画
+    private float posMs = T_INTRO;
     private ValueAnimator anim;
     private boolean started = false;
     private boolean ended = false;
@@ -67,13 +80,23 @@ public class SplashView extends View {
 
     public SplashView(Context c) {
         super(c);
-        tv = c.getDrawable(R.drawable.splash_tv).mutate();
-        arrow = c.getDrawable(R.drawable.splash_arrow).mutate();
+        Drawable tv = c.getDrawable(R.drawable.splash_tv).mutate();
+        Drawable arrow = c.getDrawable(R.drawable.splash_arrow).mutate();
+        tvBmp = raster(tv);
+        arrowBmp = raster(arrow);
         bgPaint = new Paint();
         bgPaint.setColor(Color.WHITE);
         bgPaint.setStyle(Paint.Style.FILL);
-        innerClip.addRoundRect(INNER_RECT, 60f, 60f, Path.Direction.CW);
         setBackground(null);
+    }
+
+    /** 把 1254 viewBox 的矢量图预栅格化到位图（一次），逐帧只做纹理贴图 */
+    private static Bitmap raster(Drawable d) {
+        Bitmap b = Bitmap.createBitmap(RASTER_SIZE, RASTER_SIZE, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        d.setBounds(0, 0, RASTER_SIZE, RASTER_SIZE);
+        d.draw(c);
+        return b;
     }
 
     public void setListener(Listener l) {
@@ -93,26 +116,29 @@ public class SplashView extends View {
     }
 
     @Override
-    protected void onAttachedToWindow() {
-        super.onAttachedToWindow();
-        if (!started) post(this::start);
-    }
-
-    @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
         if (anim != null) {
             try { anim.cancel(); } catch (Exception ignored) {}
             anim = null;
         }
+        if (tvBmp != null) {
+            try { tvBmp.recycle(); } catch (Exception ignored) {}
+            tvBmp = null;
+        }
+        if (arrowBmp != null) {
+            try { arrowBmp.recycle(); } catch (Exception ignored) {}
+            arrowBmp = null;
+        }
     }
 
-    /** 开始播放（幂等） */
+    /** 开始播放（幂等；按钮由首屏预热完成触发，图标此前已静态显示） */
     public void start() {
-        if (started || getWidth() <= 0) return;
+        if (started) return;
+        if (getWidth() <= 0) { post(this::start); return; }
         started = true;
-        anim = ValueAnimator.ofFloat(0f, (float) T_TOTAL);
-        anim.setDuration(T_TOTAL);
+        anim = ValueAnimator.ofFloat((float) T_INTRO, (float) T_TOTAL);
+        anim.setDuration(T_TOTAL - T_INTRO);
         anim.setInterpolator(new LinearInterpolator());
         anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
             @Override
@@ -141,7 +167,7 @@ public class SplashView extends View {
     @Override
     protected void onDraw(Canvas c) {
         c.drawRect(0, 0, getWidth(), getHeight(), bgPaint);
-        if (baseScale <= 0f) return;
+        if (baseScale <= 0f || tvBmp == null || arrowBmp == null) return;
 
         float t = posMs;
 
@@ -151,18 +177,18 @@ public class SplashView extends View {
         float logoAlpha = introE;
         float introScale = 0.94f + 0.06f * introE;
 
-        // 2) 箭头下滑 + 淡出
+        // 2) 箭头：起初只在电视内屏上沿露出一个尖端，随后穿过内屏，到完整滑出下边框为止（不淡出）
+        //    缓动改为两头慢、中间快（smoothstep easeInOut），总时长不变
         float u = clamp01((t - T_ARROW_START) / (float) (T_ARROW_END - T_ARROW_START));
-        float dy = ARROW_TRAVEL * u * u;                   // easeInQuad：越往下越快
-        float arrowAlpha = 1f;
-        if (u > 0.55f) {
-            float f = clamp01(1f - (u - 0.55f) / 0.45f);
-            arrowAlpha = f * f * (3f - 2f * f);            // smoothstep 淡出
-        }
+        float ue = u * u * (3f - 2f * u);                      // easeInOut：起止速度为 0，中段最快
+        float dy = ARROW_START_DY + (ARROW_END_DY - ARROW_START_DY) * ue;
 
         // 3) 穿过空电视：朝内屏中心加速推进
         float v = clamp01((t - T_ZOOM_START) / (float) (T_ZOOM_END - T_ZOOM_START));
         float zoom = 1f + (zoomFinal - 1f) * (v * v * v);  // easeInCubic
+        // 4) 电视放大过程逐渐变淡（后半段由不透明非线性淡到全白，衔接页面揭示）
+        float zf = 1f - v * v * (3f - 2f * v);              // smoothstep 1 → 0
+        float zoomFade = zf * zf;                          // 再压淡一档（整体更淡，仍是非线性）
 
         c.save();
         c.translate(getWidth() * 0.5f, getHeight() * 0.5f);
@@ -171,22 +197,24 @@ public class SplashView extends View {
         if (introScale != 1f) c.scale(introScale, introScale);
         if (zoom != 1f) c.scale(zoom, zoom, INNER_CX, INNER_CY);
 
-        // 箭头（先画，被电视内屏边界裁掉进入边框的部分；电视再画在其上）
-        int aa = Math.round(clamp01(arrowAlpha * logoAlpha) * 255f);
-        if (aa > 0) {
-            arrow.setAlpha(aa);
+        // 箭头（先画，被内屏范围裁掉进入边框的部分；电视再画在其上）
+        // 箭头横向集中在中间（x 456.8–796.9），离内屏左右边 130+、不会碰到 R60 圆角，矩形裁剪与圆角裁剪等效且更快
+        int aa = Math.round(clamp01(logoAlpha * zoomFade) * 255f);
+        if (aa > 0 && u > 0f && u < 1f) {
+            bmpPaint.setAlpha(aa);
             c.save();
-            c.clipPath(innerClip);
+            c.clipRect(INNER_RECT);
             c.translate(0f, dy);
-            arrow.setBounds(0, 0, (int) VB, (int) VB);
-            arrow.draw(c);
+            c.drawBitmap(arrowBmp, null, DST_RECT, bmpPaint);
             c.restore();
         }
 
-        // 电视轮廓与天线
-        tv.setAlpha(Math.round(clamp01(logoAlpha) * 255f));
-        tv.setBounds(0, 0, (int) VB, (int) VB);
-        tv.draw(c);
+        // 电视轮廓与天线（位图 + Paint alpha）
+        int ta = Math.round(clamp01(logoAlpha * zoomFade) * 255f);
+        if (ta > 0) {
+            bmpPaint.setAlpha(ta);
+            c.drawBitmap(tvBmp, null, DST_RECT, bmpPaint);
+        }
 
         c.restore();
     }
