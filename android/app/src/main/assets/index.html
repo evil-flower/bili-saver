@@ -102,7 +102,7 @@
   .btn{transition:transform .22s var(--spring),opacity .18s var(--ease-out),background .18s var(--ease-out)}
   .btn:active{transform:scale(.94);opacity:.86}
   .btn.primary{background:var(--pink);color:#fff}
-  .btn.primary:disabled{background:#F5C2D0;color:#fff}
+  .btn.primary:disabled{background:#D5D7DB;color:#fff;box-shadow:none}
   .btn.ghost{background:transparent;color:var(--pink);font-weight:500;padding:8px 10px}
   .btn.sm{padding:8px 14px;font-size:13px;border-radius:9px}
   .btn.danger{color:var(--red)}
@@ -251,6 +251,36 @@
   .frow:last-child{border-bottom:0}
   .frow .lab{font-size:14px}
   .frow .lab small{display:block;font-size:11px;color:var(--sub);margin-top:3px;font-weight:400}
+  /* 下载内容三段选择（视频+音频 / 仅视频 / 仅音频） */
+  .modesel{display:inline-flex;background:#F1F2F4;border-radius:10px;padding:2px;gap:2px;flex:0 0 auto}
+  .modesel button{border:0;background:transparent;padding:6px 9px;border-radius:8px;font-size:11.5px;font-weight:600;
+    color:#61666D;font-family:inherit;line-height:1.2;white-space:nowrap;
+    transition:background .18s var(--ease-out),color .18s var(--ease-out),transform .18s var(--spring)}
+  .modesel button.on{background:#fff;color:var(--pink);box-shadow:0 1px 3px rgba(24,25,28,.1)}
+  .modesel button:active{transform:scale(.93)}
+  /* 未开弹幕开关时：选项仍显示但置灰不可点 */
+  .frow.dim,.hint.dim,.dmop.dim{opacity:.42;pointer-events:none}
+  /* DRM 加密内容警示：整块红色提示，文字加粗放大 */
+  .drm-alert{display:flex;align-items:flex-start;gap:10px;margin-top:10px;padding:11px 12px;
+    background:#FFF0F2;border:1px solid #FFBBC6;border-radius:12px;box-shadow:0 4px 12px -6px rgba(245,68,91,.35)}
+  .drm-alert .drm-ico{flex:0 0 auto;width:22px;height:22px;border-radius:50%;background:var(--red);color:#fff;
+    font-size:14px;font-weight:800;line-height:22px;text-align:center;box-shadow:0 2px 6px rgba(245,68,91,.35)}
+  .drm-alert .drm-txt{min-width:0}
+  .drm-alert b{display:block;font-size:15px;font-weight:700;line-height:1.4;color:#D81E37}
+  .drm-alert span{display:block;font-size:12px;line-height:1.5;color:#B4505E;margin-top:2px}
+  /* 弹幕不透明度滑条 */
+  .dmop{padding:0 0 6px}
+  .dmop .dmhead{display:flex;align-items:center;justify-content:space-between;padding:2px 0 0}
+  .dmop .dmhead .lab{font-size:13px}
+  .dmop .dmval{font-size:12px;font-weight:700;color:var(--pink);font-variant-numeric:tabular-nums}
+  .dmrange{-webkit-appearance:none;appearance:none;display:block;width:100%;height:28px;margin:0;background:transparent;
+    outline:none;border:0;padding:0}
+  .dmrange::-webkit-slider-runnable-track{height:6px;border-radius:6px;
+    background:linear-gradient(90deg,var(--pink) 0,var(--pink) var(--p,100%),#E6E7EB var(--p,100%),#E6E7EB 100%)}
+  .dmrange::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:22px;height:22px;border-radius:50%;
+    margin-top:-8px;background:#fff;border:0;box-shadow:0 1px 4px rgba(24,25,28,.3),0 0 0 1px rgba(24,25,28,.05);
+    transition:transform .16s var(--spring)}
+  .dmrange::-webkit-slider-thumb:active{transform:scale(1.18)}
   .stepper{display:flex;align-items:center;gap:0;border:1px solid var(--line);border-radius:9px;overflow:hidden}
   .stepper button{width:34px;height:32px;border:0;background:#F7F7F9;font-size:17px;color:#61666D;
                   transition:background .16s var(--ease-out),transform .18s var(--spring)}
@@ -629,7 +659,7 @@
              autocomplete="off" autocorrect="off" spellcheck="false">
       <button class="btn primary" id="btnParse">解析</button>
     </div>
-    <div class="hint" id="parseHint">支持普通视频、分P、合集、番剧；从 B 站分享后粘贴即可。</div>
+    <div class="hint" id="parseHint">支持普通视频、分P、合集、番剧与课程；从 B 站分享后粘贴即可。</div>
   </div>
 
   <div id="result"></div>
@@ -701,6 +731,14 @@
     <div class="frow">
       <div class="lab">默认清晰度<small>取不到时会自动降级</small></div>
       <button class="btn sm" id="btnQn">1080P 高清 ›</button>
+    </div>
+    <div class="frow">
+      <div class="lab">视频编码<small>H.264 兼容性最好；H.265 / AV1 更省体积</small></div>
+      <button class="btn sm" id="btnCodec">自动 ›</button>
+    </div>
+    <div class="frow">
+      <div class="lab">默认下载内容<small>仅视频不下载音轨、不合并，更快</small></div>
+      <button class="btn sm" id="btnMode">视频+音频 ›</button>
     </div>
     <div class="frow">
       <div class="lab">单任务线程数<small>多线程分段加速</small></div>
@@ -968,7 +1006,7 @@ if (typeof Native === 'undefined') {
     var tasks = [];
     return {
       config: function () {
-        return JSON.stringify({ threads: 8, maxTask: 2, qn: 80, danmaku: false, autoSave: true, isLogin: false, uname: '', face: '', faceLocal: '', version: '1.0.0', versionCode: 1 });
+        return JSON.stringify({ threads: 8, maxTask: 2, qn: 80, danmaku: false, autoSave: true, codec: 'auto', mode: 'both', danmakuMode: 'burn', dmOpacity: 100, isLogin: false, uname: '', face: '', faceLocal: '', version: '1.0.0', versionCode: 1 });
       },
       cacheAvatar: function (id) { setTimeout(function () { window.__cb(id, '{"faceLocal":""}'); }, 50); },
       hitokoto: function (id) { setTimeout(function () {
@@ -1160,13 +1198,17 @@ function sync(method) {
 ============================================================ */
 var S = {
   tab: 'parse',
-  cfg: { threads: 8, maxTask: 2, qn: 80, danmaku: false, autoSave: true },
+  cfg: { threads: 8, maxTask: 2, qn: 80, danmaku: false, autoSave: true, codec: 'auto', mode: 'both', danmakuMode: 'burn', dmOpacity: 100 },
   parsed: null,
   qnList: null,     // 当前视频真实可选的清晰度（接口返回），null 表示还没拿到
   sizes: {},        // 当前解析对象：qn -> { loading | ok, bytes, abytes, vbps, abps, dur, need }
   sizeCache: {},    // 「条目key|qn」 -> 估算结果（同一视频重复解析不再请求）
   sel: {},          // key -> item
+  drm: false,       // 当前解析结果是否受 DRM 保护（是则禁止开始下载）
+  qualDrm: false,   // qualities 接口已确认 DRM（体积接口还没回来时也能先提示）
   audioOnly: false,
+  mode: 'both',     // both 视频+音频 / video 仅视频 / audio 仅音频
+  videoOnly: false,
   tasks: [],
   filter: 'all',
   qnList: []
@@ -1837,9 +1879,11 @@ async function doParse() {
   }
   S.parsed = r;
   S.sel = {};
-  S.audioOnly = false;
+  setMode(S.cfg.mode || 'both');
   S.qnList = null;
   S.sizes = {};
+  S.drm = false;
+  S.qualDrm = false;
   S.resultAnim = true;
   // 链接指向的那一集自动勾上（合集里的某个视频 / 多P 的第 p 集 / 番剧的某集）；只有一条时也默认选上
   var auto = [];
@@ -1860,8 +1904,9 @@ async function probeQualities() {
   if (!r || !r.groups.length || !r.groups[0].items.length) return;
   var it = r.groups[0].items[0];
   var res = await call('qualities', r.kind, it.bvid || '',
-    String(it.cid || 0), String(it.ep || 0));
+    String(it.cid || 0), String(it.ep || 0), String(it.aid || 0));
   if (!S.parsed || S.parsed !== r) return;      // 期间又解析了别的
+  if (res && res.drm) { S.qualDrm = true; updateChips(); }
   if (res && res.ok && res.items && res.items.length) {
     S.qnList = res.items;
     var has = res.items.some(function (x) { return x.qn === S.cfg.qn; });
@@ -1885,7 +1930,7 @@ function probeSizes() {
     ? S.qnList : QN_ORDER.map(function (q) { return { qn: q, name: qnName(q) }; });
   var tasks = [0].concat(list.map(function (x) { return x.qn; }));   // 0 = 自动
   tasks.forEach(function (qn) {
-    var ck = key + '|' + qn;
+    var ck = (S.cfg.codec || 'auto') + '|' + key + '|' + qn;
     var cached = S.sizeCache[ck];
     if (cached) { S.sizes[qn] = cached; return; }
     S.sizes[qn] = { loading: true };
@@ -1901,7 +1946,8 @@ function pumpSizes() {
     SZ_RUN++;
     (function (job) {
       call('qualitySize', job.r.kind, job.it.bvid || '', String(job.it.cid || 0),
-        String(job.it.ep || 0), String(job.qn)).then(function (res) {
+        String(job.it.ep || 0), String(job.qn), S.cfg.codec || 'auto',
+        String(job.it.aid || 0)).then(function (res) {
           SZ_RUN--;
           var rec = normSize(res, job.qn);
           S.sizeCache[job.ck] = rec;
@@ -1916,6 +1962,7 @@ function normSize(res, reqQn) {
   if (!res) return { ok: false };
   if (!res.ok) {
     var m = res.msg || '';
+    if (res.drm || /DRM/.test(m)) return { ok: false, drm: true, need: 'drm' };
     if (/10403|大会员|会员/.test(m)) return { ok: false, need: 'member' };
     if (/登录/.test(m)) return { ok: false, need: 'login' };
     return { ok: false };
@@ -1927,7 +1974,9 @@ function normSize(res, reqQn) {
   return {
     ok: true, qn: res.qn, bytes: res.bytes || 0,
     abytes: (res.abytes != null ? res.abytes : (res.aBytes || 0)),
-    vbps: res.vbps || 0, abps: res.abps || 0, dur: res.dur || 0, source: res.source
+    vbytes: (res.vbytes != null ? res.vbytes : (res.vBytes || 0)),
+    vbps: res.vbps || 0, abps: res.abps || 0, dur: res.dur || 0, source: res.source,
+    drm: !!res.drm
   };
 }
 
@@ -1946,11 +1995,12 @@ function sizeLabel(qn) {
   if (!rec) return '';
   if (rec.loading) return '…';
   if (!rec.ok) {
+    if (rec.need === 'drm') return '受保护';
     if (rec.need === 'member') return '需大会员';
     if (rec.need === 'login') return '需登录';
     return '—';
   }
-  var b = S.audioOnly ? rec.abytes : rec.bytes;
+  var b = recModeBytes(rec);
   return b > 0 ? '约 ' + fmtSz(b) : '';
 }
 
@@ -1965,13 +2015,26 @@ function effRec() {
   return null;
 }
 
+/* 当前下载模式下某档位的预估字节 / 码率（both 合计 / video 仅视频流 / audio 仅音轨） */
+function recModeBytes(rec) {
+  if (S.mode === 'audio') return rec.abytes || 0;
+  if (S.mode === 'video') return (rec.vbytes != null && rec.vbytes > 0) ? rec.vbytes
+    : Math.max(0, (rec.bytes || 0) - (rec.abytes || 0));
+  return rec.bytes || 0;
+}
+function recModeBps(rec) {
+  if (S.mode === 'audio') return rec.abps || 0;
+  if (S.mode === 'video') return rec.vbps || 0;
+  return (rec.vbps || 0) + (rec.abps || 0);
+}
+
 /* 单集体积：主视频用接口估算值；其它分P按各自时长等比例缩放 */
 function itemBytes(it) {
   var rec = effRec();
   if (!rec) return 0;
-  var base = S.audioOnly ? rec.abytes : rec.bytes;
+  var base = recModeBytes(rec);
   if (it && it.dur && rec.dur && it.dur !== rec.dur) {
-    var bps = S.audioOnly ? rec.abps : (rec.vbps + rec.abps);
+    var bps = recModeBps(rec);
     if (bps > 0) return Math.round(it.dur * bps / 8);
     return Math.round(base * it.dur / rec.dur);
   }
@@ -1987,8 +2050,51 @@ function updateChips() {
     el.textContent = sizeLabel(qn);
     el.classList.toggle('bad', !!(rec && !rec.loading && !rec.ok));
   });
+  // 任一档位接口返回 is_drm=true → 显示醒目警示，并禁止开始下载
+  var drm = !!S.qualDrm;
+  Object.keys(S.sizes || {}).forEach(function (k) {
+    var rc = S.sizes[k];
+    if (rc && rc.drm) drm = true;
+  });
+  S.drm = drm;
+  var dh = $('#drmHint');
+  if (dh) dh.style.display = drm ? '' : 'none';
   updateItemSizes();
   updateSelCount();
+}
+
+function normOpacity(v) {
+  v = parseInt(v, 10);
+  if (!(v >= 10)) v = 100;      // 没设过 / 非法值 → 100%
+  return Math.max(10, Math.min(100, v));
+}
+function dmOpacityOn() {
+  return !!S.cfg.danmaku && S.cfg.danmakuMode !== 'xml';
+}
+/* 同步解析页「弹幕不透明度」滑条的外观、可点状态（只有开启弹幕且选合成时才可用） */
+function applyDmOpacityUi() {
+  var v = normOpacity(S.cfg.dmOpacity);
+  var el = $('#dmOpacity'), lab = $('#dmOpacityVal'), box = $('#dmOpacityBox');
+  if (el) {
+    el.value = String(v);
+    el.style.setProperty('--p', ((v - 10) / 90 * 100) + '%');
+    el.disabled = !dmOpacityOn();
+  }
+  if (lab) lab.textContent = v + '%';
+  if (box) box.classList.toggle('dim', !dmOpacityOn());
+}
+
+/* 解析页只列 H.264 / H.265 / AV1：设置里的「自动」在选流上等同优先 H.264，这里按 H.264 高亮 */
+function effCodec() {
+  return (S.cfg.codec === 'hevc' || S.cfg.codec === 'av1') ? S.cfg.codec : 'avc';
+}
+/* 视频编码选择：解析页三段按钮与设置里的「视频编码」按钮保持同步高亮/文案 */
+function syncCodecUi() {
+  var cur = effCodec();
+  if ($('#codecSel')) {
+    $$('#codecSel button').forEach(function (x) { x.classList.toggle('on', x.dataset.c === cur); });
+  }
+  if ($('#btnCodec')) $('#btnCodec').textContent = codecName(S.cfg.codec || 'auto') + ' ›';
 }
 
 function updateItemSizes() {
@@ -2026,15 +2132,54 @@ function renderResult() {
     html += '<div class="chip' + (item.qn === S.cfg.qn ? ' on' : '') + '" data-qn="' + item.qn + '">'
       + '<span class="cn">' + esc(item.name) + '</span><span class="sz"></span></div>';
   });
-  html += '</div></div>';
+  html += '</div>';
+  html += '<div class="drm-alert" id="drmHint" style="display:none">'
+    + '<span class="drm-ico">!</span><div class="drm-txt">'
+    + '<b>该视频受 B 站 DRM 加密保护，无法直接下载</b>'
+    + '<span>请使用 B 站官方 App 离线缓存后观看</span></div></div>';
+  html += '</div>';
 
-  // 仅音频 / 同时下载弹幕（设置页的弹幕开关已移到此处）
+  // 下载内容（视频+音频 / 仅视频 / 仅音频）与同时下载弹幕
   html += '<div class="frow" style="margin-top:8px;padding:10px 0">'
-    + '<div class="lab" style="font-size:13px">仅下载音频（m4a）</div>'
-    + '<div class="switch' + (S.audioOnly ? ' on' : '') + '" id="swAudio"><i></i></div></div>';
-  html += '<div class="frow" style="padding:10px 0;border-bottom:0">'
-    + '<div class="lab" style="font-size:13px">同时下载弹幕<small>保存为 xml 文件</small></div>'
+    + '<div class="lab" style="font-size:13px">下载内容</div>'
+    + '<div class="modesel" id="modeSel">'
+    + '<button data-m="both" class="' + (S.mode === 'both' ? 'on' : '') + '">视频+音频</button>'
+    + '<button data-m="video" class="' + (S.mode === 'video' ? 'on' : '') + '">仅视频</button>'
+    + '<button data-m="audio" class="' + (S.mode === 'audio' ? 'on' : '') + '">仅音频</button>'
+    + '</div></div>';
+  // 视频编码（与设置里的默认编码同步；解析页只列 H.264 / H.265 / AV1，不出现「自动」）
+  var codecList = [{ v: 'avc', t: 'H.264' }, { v: 'hevc', t: 'H.265' }, { v: 'av1', t: 'AV1' }];
+  var curCodec = effCodec();
+  html += '<div class="frow" id="codecRow" style="padding:10px 0 4px;border-bottom:0">'
+    + '<div class="lab" style="font-size:13px">视频编码</div>'
+    + '<div class="modesel" id="codecSel">';
+  codecList.forEach(function (x) {
+    html += '<button data-c="' + x.v + '" class="' + (curCodec === x.v ? 'on' : '') + '">' + x.t + '</button>';
+  });
+  html += '</div></div>';
+  html += '<div class="hint" id="codecHint" style="margin:0 0 2px">'
+    + 'H.264 兼容性最好；H.265 / AV1 更省体积，部分旧设备可能不支持</div>';
+  html += '<div class="frow" style="padding:10px 0' + (S.cfg.danmaku ? '' : ';border-bottom:0') + '">'
+    + '<div class="lab" style="font-size:13px">同时下载弹幕<small>可保存为 XML 或合成到视频内</small></div>'
     + '<div class="switch' + (S.cfg.danmaku ? ' on' : '') + '" id="swDanmaku"><i></i></div></div>';
+  // 弹幕处理方式：始终显示；弹幕开关没打开时置灰不可点
+  var dmBurn = S.cfg.danmakuMode !== 'xml';      // 默认合成到视频内
+  var dmDim = S.cfg.danmaku ? '' : ' dim';
+  html += '<div class="frow' + dmDim + '" id="dmModeRow" style="padding:10px 0 4px;border-bottom:0">'
+    + '<div class="lab" style="font-size:13px">弹幕处理</div>'
+    + '<div class="modesel" id="dmModeSel">'
+    + '<button data-dm="xml" class="' + (dmBurn ? '' : 'on') + '">保存为 XML</button>'
+    + '<button data-dm="burn" class="' + (dmBurn ? 'on' : '') + '">合成到视频内</button>'
+    + '</div></div>';
+  html += '<div class="hint' + dmDim + '" id="dmModeHint" style="margin:0 0 6px">'
+    + (dmBurn ? '把弹幕直接压制进画面（会重新编码为 H.264，耗时更长）' : '弹幕单独保存为 .xml 文件，可用播放器外挂加载')
+    + '</div>';
+  var opVal = normOpacity(S.cfg.dmOpacity);
+  html += '<div class="dmop' + (dmOpacityOn() ? '' : ' dim') + '" id="dmOpacityBox">'
+    + '<div class="dmhead"><div class="lab">弹幕不透明度</div>'
+    + '<span class="dmval" id="dmOpacityVal">' + opVal + '%</span></div>'
+    + '<input type="range" id="dmOpacity" class="dmrange" min="10" max="100" step="5" value="' + opVal + '"'
+    + ' aria-label="弹幕不透明度"></div>';
   html += '</div>';
 
   // 分组
@@ -2080,16 +2225,60 @@ function renderResult() {
     $$('#qnChips .chip').forEach(function (x) { x.classList.toggle('on', x === c); });
     updateChips();                       // 列表里每集的预计体积跟着换档
   });
-  $('#swAudio').addEventListener('click', function () {
-    S.audioOnly = !S.audioOnly;
-    this.classList.toggle('on', S.audioOnly);
-    updateChips();                       // 只下音频时，体积按音轨估
+  $('#modeSel').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-m]');
+    if (!b) return;
+    setMode(b.dataset.m);
+    $$('#modeSel button').forEach(function (x) { x.classList.toggle('on', x === b); });
+    updateChips();                       // 体积预览跟着模式变（音轨 / 视频流 / 合计）
+  });
+  if ($('#codecSel')) $('#codecSel').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-c]');
+    if (!b) return;
+    var c = b.dataset.c;
+    if (c !== 'avc' && c !== 'hevc' && c !== 'av1') return;
+    var same = effCodec() === c;         // 「自动」与 H.264 等效，不需要重算体积
+    S.cfg.codec = c;
+    syncCodecUi();
+    syncCfg();
+    if (!same) resetSizeProbe();         // 编码变了，各档位体积按新编码重新估算
   });
   $('#swDanmaku').addEventListener('click', function () {
     S.cfg.danmaku = !S.cfg.danmaku;
     this.classList.toggle('on', !!S.cfg.danmaku);
+    var row = $('#dmModeRow'), hint = $('#dmModeHint');
+    if (row) row.classList.toggle('dim', !S.cfg.danmaku);
+    if (hint) hint.classList.toggle('dim', !S.cfg.danmaku);
+    applyDmOpacityUi();
     syncCfg();
   });
+  if ($('#dmModeSel')) $('#dmModeSel').addEventListener('click', function (e) {
+    if (!S.cfg.danmaku) return;          // 弹幕开关没打开：置灰不可选
+    var b = e.target.closest('button[data-dm]');
+    if (!b) return;
+    S.cfg.danmakuMode = b.dataset.dm === 'burn' ? 'burn' : 'xml';
+    $$('#dmModeSel button').forEach(function (x) { x.classList.toggle('on', x === b); });
+    var hint = $('#dmModeHint');
+    if (hint) hint.textContent = S.cfg.danmakuMode !== 'xml'
+      ? '把弹幕直接压制进画面（会重新编码为 H.264，耗时更长）'
+      : '弹幕单独保存为 .xml 文件，可用播放器外挂加载';
+    applyDmOpacityUi();               // 只有合成到视频内时才可调不透明度
+    syncCfg();
+  });
+  var opEl = $('#dmOpacity');
+  if (opEl) {
+    var onOpacity = function (commit) {
+      var v = normOpacity(opEl.value);
+      S.cfg.dmOpacity = v;
+      opEl.style.setProperty('--p', ((v - 10) / 90 * 100) + '%');
+      var lab = $('#dmOpacityVal');
+      if (lab) lab.textContent = v + '%';
+      if (commit) syncCfg();
+    };
+    opEl.addEventListener('input', function () { onOpacity(false); });
+    opEl.addEventListener('change', function () { onOpacity(true); });
+  }
+  applyDmOpacityUi();
   updateChips();
 }
 
@@ -2126,7 +2315,10 @@ function updateSelCount() {
   var txt = '已选 ' + n + ' 项';
   if (n > 0 && total > 0) txt += ' · 约 ' + fmtSz(total);
   $('#selCount').textContent = txt;
-  $('#btnStart').disabled = n === 0;
+  // DRM 加密内容：开始下载按钮始终置灰、不可点
+  var locked = n === 0 || !!S.drm;
+  $('#btnStart').disabled = locked;
+  $('#btnStart').textContent = S.drm ? '受 DRM 保护，无法下载' : '开始下载';
 }
 
 function qnName(q) {
@@ -2136,7 +2328,7 @@ function qnName(q) {
 
 $('#btnStart').addEventListener('click', async function () {
   var keys = Object.keys(S.sel);
-  if (!keys.length) return;
+  if (!keys.length || S.drm) return;      // DRM 加密内容不允许开始下载
   var items = keys.map(function (k) {
     var it = S.sel[k];
     return {
@@ -2146,7 +2338,12 @@ $('#btnStart').addEventListener('click', async function () {
       ep: it.ep || 0,
       aid: it.aid || 0,
       qn: S.cfg.qn,
-      audioOnly: S.audioOnly,
+      audioOnly: S.mode === 'audio',
+      videoOnly: S.mode === 'video',
+      codec: S.cfg.codec || 'auto',
+      danmaku: !!S.cfg.danmaku,
+      danmakuMode: S.cfg.danmakuMode === 'xml' ? 'xml' : 'burn',
+      dmOpacity: normOpacity(S.cfg.dmOpacity),
       title: it.task || buildName(it),
       sub: it.sub || S.parsed.title
     };
@@ -2218,7 +2415,11 @@ function taskDetailHtml(t) {
   if (t.status === 'download') {
     return size(t.done) + ' / ' + size(t.total) + ' · ' + size(t.speed) + '/s';
   }
-  if (t.status === 'merge') return '正在合并音视频…';
+  if (t.status === 'merge') {
+    var mp = (t.mergePct != null && t.mergePct > 0) ? ' ' + Math.min(99, t.mergePct) + '%' : '';
+    if (t.stage === 'burn') return '正在合成弹幕…' + mp;
+    return '正在合并音视频…' + mp;
+  }
   if (t.status === 'done') {
     return (t.quality ? esc(t.quality) + ' · ' : '') + size(t.total > 0 ? t.total : t.done)
       + (t.note ? ' · ' + esc(t.note) : '');
@@ -2247,9 +2448,10 @@ function taskActsHtml(t) {
 
 function taskCoreHtml(t, headName) {
   var pct = Math.max(0, Math.min(100, t.progress || 0));
+  if (t.status === 'merge' && t.mergePct != null && t.mergePct >= 0) pct = Math.max(0, Math.min(100, t.mergePct));
   var cls = t.status === 'done' ? 'done' : (t.status === 'error' || t.status === 'cancel') ? 'error' : '';
   var h = '<div class="row1"><div class="name">' + esc(headName == null ? t.name : headName) + '</div>'
-    + '<div class="st ' + esc(t.status) + '">' + esc(t.statusText) + '</div></div>';
+    + '<div class="st ' + esc(t.status) + '">' + esc((t.status === 'merge' && t.stage === 'burn') ? '合成中' : t.statusText) + '</div></div>';
   h += '<div class="bar ' + cls + '"><i style="width:' + (t.status === 'done' ? 100 : pct) + '%"></i></div>';
   h += '<div class="row2"><span>' + taskDetailHtml(t) + '</span><span>'
     + (t.path ? esc(String(t.path).split('/').pop()) : '') + '</span></div>';
@@ -2324,7 +2526,7 @@ function groupCardHtml(ts, key, isNewAny) {
 function renderTasks() {
   // 每秒轮询都会走到这里，内容没变化就绝不重建 DOM
   var sig = S.tasks.map(function (t) {
-    return t.id + t.status + Math.round(t.progress || 0);
+    return t.id + t.status + (t.stage || '') + Math.round(t.progress || 0) + ':' + (t.mergePct == null ? -1 : t.mergePct);
   }).join('|') + '#' + S.filter;
   if (sig === _tasksSig) return;
   _tasksSig = sig;
@@ -2454,6 +2656,17 @@ var LIMIT = { threads: [1, 16], maxTask: [1, 4] };
 /* 更新日志：新版本往下加一条，v 必须和 build.gradle 的 versionName 一致（首页/日志里的"当前"靠它对齐） */
 var CHANGELOG = [
   {
+    v: '1.5.0', d: '2026-12-21', items: [
+      '新增：设置「视频编码」支持自动 / H.264 / H.265 / AV1；解析页可直接切换 H.264 / H.265 / AV1，体积预估随编码更新',
+      '新增：下载内容可选「视频+音频 / 仅视频 / 仅音频」，设置与解析页均可切换，体积预估随模式更新',
+      '新增：弹幕处理可选「保存为 XML / 合成到视频内」（默认合成到视频内）；解析页新增弹幕不透明度滑条（10%–100%）',
+      '新增：任务卡显示弹幕合成与音视频合并进度',
+      '新增：合并与弹幕合成结果直接写入下载目录，失败回退临时文件',
+      '新增：支持 B 站课程（芝士）链接（ss / ep / season_id / ep_id）',
+      '新增：DRM 加密视频在解析页提示，并禁用开始下载'
+    ]
+  },
+  {
     v: '1.4.3', d: '2026-12-19', items: [
       '修复：紧急修复了更新时一直卡在正在连接的问题'
     ]
@@ -2566,17 +2779,30 @@ function renderLog() {
   $('#changelog').innerHTML = html;
 }
 
+function codecName(c) { return c === 'av1' ? 'AV1' : (c === 'avc' ? 'H.264' : (c === 'hevc' ? 'H.265' : '自动')); }
+function modeName(m) { return m === 'video' ? '仅视频' : (m === 'audio' ? '仅音频' : '视频+音频'); }
+function setMode(m) {
+  S.mode = m === 'video' || m === 'audio' ? m : 'both';
+  S.audioOnly = S.mode === 'audio';
+  S.videoOnly = S.mode === 'video';
+}
+
 function syncCfg() {
   var c = S.cfg;
   Native.saveConfig(JSON.stringify({
     threads: c.threads, maxTask: c.maxTask, qn: c.qn,
-    danmaku: !!c.danmaku, autoSave: !!c.autoSave
+    danmaku: !!c.danmaku, autoSave: !!c.autoSave,
+    codec: c.codec || 'auto', mode: c.mode || 'both',
+    danmakuMode: c.danmakuMode === 'xml' ? 'xml' : 'burn',
+    dmOpacity: normOpacity(c.dmOpacity)
   }));
 }
 
 function renderSetting() {
   var c = S.cfg;
   $('#btnQn').textContent = fullQnName(c.qn) + ' ›';
+  if ($('#btnCodec')) $('#btnCodec').textContent = codecName(c.codec) + ' ›';
+  if ($('#btnMode')) $('#btnMode').textContent = modeName(c.mode) + ' ›';
   $$('.stepper').forEach(function (st) {
     var k = st.dataset.k;
     st.querySelector('span').textContent = c[k];
@@ -3060,6 +3286,7 @@ window.__loginDone = function () {
 function resetSizeProbe() {
   S.sizeCache = {};
   S.sizes = {};
+  S.qualDrm = false;
   if (S.parsed) probeQualities();
 }
 
@@ -3112,6 +3339,57 @@ $('#btnQn').addEventListener('click', function () {
     closeOverlay($('#overlay'));
     if (S.parsed) renderResult();
   });
+});
+$('#btnCodec').addEventListener('click', function () {
+  var items = [
+    { v: 'auto', t: '自动（优先 H.264）', d: '默认；该清晰度没有 H.264 时自动选 AV1 / H.265' },
+    { v: 'avc', t: 'H.264 / AVC', d: '兼容性最好，所有播放器都能放' },
+    { v: 'hevc', t: 'H.265 / HEVC', d: '更省体积；部分旧设备和浏览器无法解码播放' },
+    { v: 'av1', t: 'AV1', d: '同清晰度体积更小，老设备可能不支持' }
+  ];
+  var html = '<h4>视频编码</h4>';
+  items.forEach(function (x) {
+    html += '<div class="frow" data-codec="' + x.v + '" style="padding:13px 4px">'
+      + '<div class="lab">' + esc(x.t) + '<small>' + esc(x.d) + '</small></div>'
+      + '<div style="color:' + (x.v === S.cfg.codec ? '#FB7299' : 'transparent') + ';font-weight:700">✓</div></div>';
+  });
+  html += '<div class="hint" style="margin-top:10px">所选编码在该清晰度没有对应流时，会自动回退到其它可用编码（H.264 → AV1 → H.265）。H.265 / AV1 更省体积，但部分旧设备或播放器可能无法解码，日常建议保持自动或 H.264。</div>';
+  $('#sheet').innerHTML = html;
+  openOverlay($('#overlay'));
+  $('#sheet').onclick = function (e) {
+    var row = e.target.closest('[data-codec]');
+    if (!row) return;
+    S.cfg.codec = row.dataset.codec;
+    syncCodecUi();
+    syncCfg();
+    renderSetting();
+    closeOverlay($('#overlay'));
+    if (S.parsed) resetSizeProbe();      // 编码变了，体积估算重来
+  };
+});
+$('#btnMode').addEventListener('click', function () {
+  var items = [
+    { v: 'both', t: '视频+音频', d: '下载视频和音频并合并（默认）' },
+    { v: 'video', t: '仅视频', d: '只保存视频流 .mp4（无声音、不合并，更快）' },
+    { v: 'audio', t: '仅音频（m4a）', d: '只保存音轨 .m4a' }
+  ];
+  var html = '<h4>默认下载内容</h4>';
+  items.forEach(function (x) {
+    html += '<div class="frow" data-mode="' + x.v + '" style="padding:13px 4px">'
+      + '<div class="lab">' + esc(x.t) + '<small>' + esc(x.d) + '</small></div>'
+      + '<div style="color:' + (x.v === S.cfg.mode ? '#FB7299' : 'transparent') + ';font-weight:700">✓</div></div>';
+  });
+  html += '<div class="hint" style="margin-top:10px">这里设的是每次解析后的默认值；解析页的「下载内容」还能临时切换。</div>';
+  $('#sheet').innerHTML = html;
+  openOverlay($('#overlay'));
+  $('#sheet').onclick = function (e) {
+    var row = e.target.closest('[data-mode]');
+    if (!row) return;
+    S.cfg.mode = row.dataset.mode;
+    syncCfg();
+    renderSetting();
+    closeOverlay($('#overlay'));
+  };
 });
 $('#overlay').addEventListener('click', function (e) {
   if (e.target.id === 'overlay') closeOverlay($('#overlay'));
@@ -3589,9 +3867,11 @@ function startMineConfirm(items, source) {
   S.parsed = parsed;
   S.sel = {};
   items.forEach(function (it) { S.sel[itemKey(it)] = it; });
-  S.audioOnly = false;
+  setMode(S.cfg.mode || 'both');
   S.qnList = null;
   S.sizes = {};
+  S.drm = false;
+  S.qualDrm = false;
   S.resultAnim = true;
   MINE.sel = {};
   if (S.tab !== 'parse') go('parse');
@@ -3694,10 +3974,15 @@ var QUOTE_TIPS = [
   '下载中断或取消后，点「重试」会从断点继续，不用从头再下',
   '「仅下载音频」会保存为 .m4a，切换开关时预估大小也会跟着变',
   '想把弹幕和视频一起保存，在解析页打开「同时下载弹幕」开关即可',
+  '想把弹幕直接压进画面：打开「同时下载弹幕」即可，默认「合成到视频内」（会重新编码为 H.264，耗时更长）',
   '下载好的文件都在手机的 Download/bili-saver 目录下',
   '从 B 站 App 分享到 bili-saver，可以直接带入视频链接',
   '网络不好时，在设置里把单任务线程数调小一点会更稳',
-  '遇到问题可在「设置 → 日志与反馈」导出最近 24 小时的日志'
+  '遇到问题可在「设置 → 日志与反馈」导出最近 24 小时的日志',
+  '「视频编码」默认 H.264 兼容性最好；同清晰度想更小体积可在设置里选 H.265 或 AV1',
+  '设置里可把默认下载内容改成「仅视频」：不下音轨、不合并，长视频更快出片',
+  '合成弹幕时，在解析页「弹幕处理」下方拖动滑条可调节弹幕不透明度，想让画面清爽一点调到 50% 左右即可',
+  '解析页的「视频编码」可以直接切换 H.264 / H.265 / AV1，和设置里的默认值同步，切完体积预估会按新编码重算'
 ];
 function pickTip(except) {
   var arr = QUOTE_TIPS.filter(function (x) { return x !== except; });
@@ -3846,6 +4131,9 @@ function warmPages() {
     S.cfg = {
       threads: c.threads, maxTask: c.maxTask, qn: c.qn,
       danmaku: c.danmaku, autoSave: c.autoSave,
+      codec: c.codec || 'auto', mode: c.mode || 'both',
+      danmakuMode: c.danmakuMode === 'xml' ? 'xml' : 'burn',
+      dmOpacity: normOpacity(c.dmOpacity),
       isLogin: !!c.isLogin, uname: c.uname || '', face: c.face || '',
       faceLocal: c.faceLocal || '',
       version: c.version || '', versionCode: c.versionCode || ''

@@ -46,6 +46,13 @@ public class DownloadManager {
         public long cid, ep, aid;
         public int qn = 80;
         public boolean audioOnly = false;
+        public boolean videoOnly = false;    // 仅下载视频流（不下音频、不合并）
+        public String codec = "auto";        // 视频编码偏好：auto / avc / hevc / av1
+        public boolean danmaku = false;      // 该任务是否同时处理弹幕
+        public String danmakuMode = "burn";  // 弹幕处理：xml 保存为 XML / burn 合成到视频内（默认）
+        public int dmOpacity = 100;          // 合成弹幕的不透明度 10–100（%）
+        public volatile String stage = "";   // merge 阶段细分：burn = 正在合成弹幕
+        public volatile int mergePct = -1;   // 合并 / 合成进度 0–100（-1 表示未在进行）
         public long done, total;
         public long lastDone, lastTime;
         public double speed;
@@ -69,6 +76,10 @@ public class DownloadManager {
     public int qn = 80;
     public boolean danmaku = false;
     public boolean autoSave = true;
+    public String codec = "auto";     // 视频编码偏好：auto / avc / hevc / av1
+    public String mode = "both";      // 默认下载内容：both 视频+音频 / video 仅视频 / audio 仅音频
+    public String danmakuMode = "burn"; // 弹幕处理：xml 保存为 XML / burn 合成到视频内（默认合成）
+    public int dmOpacity = 100;       // 合成弹幕的不透明度 10–100（%），默认 100%
     public String cookie = "";
     public String uname = "";
     public String face = "";
@@ -87,6 +98,10 @@ public class DownloadManager {
         qn = sp.getInt("qn", 80);
         danmaku = sp.getBoolean("danmaku", false);
         autoSave = sp.getBoolean("autoSave", true);
+        codec = normCodec(sp.getString("codec", "auto"));
+        mode = normMode(sp.getString("mode", "both"));
+        danmakuMode = normDmMode(sp.getString("danmakuMode", "burn"));
+        dmOpacity = normOpacity(sp.getInt("dmOpacity", 100));
         cookie = sp.getString("cookie", "");
         uname = sp.getString("uname", "");
         face = sp.getString("face", "");
@@ -174,19 +189,44 @@ public class DownloadManager {
         } catch (Exception ignored) {}
     }
 
-    public void saveConfig(int th, int mt, int q, boolean dm, boolean as) {
+    public void saveConfig(int th, int mt, int q, boolean dm, boolean as, String c, String m, String dmm, int dmo) {
         threads = Math.max(1, Math.min(16, th));
         maxTask = Math.max(1, Math.min(4, mt));
         qn = q;
         danmaku = dm;
         autoSave = as;
+        codec = normCodec(c);
+        mode = normMode(m);
+        danmakuMode = normDmMode(dmm);
+        dmOpacity = normOpacity(dmo);
         sp.edit().putInt("threads", threads).putInt("maxTask", maxTask).putInt("qn", qn)
-                .putBoolean("danmaku", danmaku).putBoolean("autoSave", autoSave).apply();
+                .putBoolean("danmaku", danmaku).putBoolean("autoSave", autoSave)
+                .putString("codec", codec).putString("mode", mode)
+                .putString("danmakuMode", danmakuMode).putInt("dmOpacity", dmOpacity).apply();
         ExecutorService old = pool;
         pool = Executors.newFixedThreadPool(maxTask);
         old.shutdown();
         AppLog.i("Config", "配置更新 threads=" + threads + " maxTask=" + maxTask + " qn=" + qn
-                + " danmaku=" + danmaku + " autoSave=" + autoSave);
+                + " danmaku=" + danmaku + " autoSave=" + autoSave + " codec=" + codec + " mode=" + mode
+                + " danmakuMode=" + danmakuMode + " dmOpacity=" + dmOpacity);
+    }
+
+    static String normCodec(String c) {
+        return "av1".equals(c) || "avc".equals(c) || "hevc".equals(c) ? c : "auto";
+    }
+
+    static String normMode(String m) {
+        return "video".equals(m) || "audio".equals(m) ? m : "both";
+    }
+
+    static String normDmMode(String m) {
+        return "xml".equals(m) ? "xml" : "burn";
+    }
+
+    /** 弹幕不透明度：10–100 的整数百分比；缺省/非法值回退到 100 */
+    static int normOpacity(int v) {
+        if (v <= 0) return 100;
+        return Math.max(10, Math.min(100, v));
     }
 
     public String configJson() {
@@ -198,6 +238,10 @@ public class DownloadManager {
             o.put("qnName", BiliApi.qualityName(qn));
             o.put("danmaku", danmaku);
             o.put("autoSave", autoSave);
+            o.put("codec", codec);
+            o.put("mode", mode);
+            o.put("danmakuMode", danmakuMode);
+            o.put("dmOpacity", dmOpacity);
             o.put("isLogin", BiliApi.hasLogin());
             o.put("uname", uname);
             o.put("face", face);
@@ -271,9 +315,16 @@ public class DownloadManager {
                 t.sub = it.optString("sub", "");
                 t.qn = it.optInt("qn", qn);
                 t.audioOnly = it.optBoolean("audioOnly", false);
+                t.videoOnly = it.optBoolean("videoOnly", false);
+                t.codec = normCodec(it.optString("codec", "auto"));
+                t.danmaku = it.has("danmaku") ? it.optBoolean("danmaku", false) : danmaku;
+                t.danmakuMode = normDmMode(it.optString("danmakuMode", danmakuMode));
+                t.dmOpacity = normOpacity(it.optInt("dmOpacity", dmOpacity));
                 t.total = 0;
                 AppLog.i("Task", "加入任务 " + t.id + " kind=" + t.kind + " bvid=" + t.bvid
-                        + " cid=" + t.cid + " ep=" + t.ep + " qn=" + t.qn + " audioOnly=" + t.audioOnly);
+                        + " cid=" + t.cid + " ep=" + t.ep + " qn=" + t.qn + " audioOnly=" + t.audioOnly
+                        + " videoOnly=" + t.videoOnly + " codec=" + t.codec
+                        + " danmaku=" + t.danmaku + "/" + t.danmakuMode + " opacity=" + t.dmOpacity);
                 tasks.put(t.id, t);
                 ids.put(t.id);
                 submit(t);
@@ -366,6 +417,7 @@ public class DownloadManager {
         int dot = fn.lastIndexOf('.');
         if (dot > 0 && dot < fn.length() - 1) {
             String ext = fn.substring(dot + 1).toLowerCase(Locale.ROOT);
+            if ("flv".equals(ext)) return "video/x-flv";
             String m = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
             if (m != null && m.length() > 0) return m;
         }
@@ -387,8 +439,17 @@ public class DownloadManager {
         File vFile = new File(vPath);
         File aFile = new File(aPath);
         boolean separate = false;
+        boolean mergedDirect = false;
+        boolean burnedDirect = false;
+        boolean dashPath = false;
+        boolean burned = false, burnFailed = false;
+        String dmXml = null;
+        // 弹幕合成计划：仅当任务勾选了弹幕+模式为合成+有 cid（最终还要求是 DASH 单个视频文件）
+        boolean burnPlan = t.danmaku && "burn".equals(t.danmakuMode) && t.cid > 0;
         String outExt = ".mp4";
+        String base = safe(t.name);
         t.files.clear();
+        t.stage = "";
         try {
             if ("url".equals(t.kind)) {
                 runUrlTask(t, t0);
@@ -402,8 +463,13 @@ public class DownloadManager {
                 t.cid = cid;
                 AppLog.i("Task", t.id + " 补齐 cid=" + cid);
             }
-            JSONObject stream = BiliApi.playurl(t.kind, t.bvid, t.cid, t.ep, t.qn, t.audioOnly);
+            String codecPref = normCodec(t.codec.length() == 0 ? codec : t.codec);
+            JSONObject stream = BiliApi.playurl(t.kind, t.bvid, t.aid, t.cid, t.ep, t.qn, t.audioOnly, codecPref);
             t.quality = stream.optString("quality");
+            String sc = stream.optString("codec");
+            if (!t.audioOnly && ("avc".equals(sc) || "av1".equals(sc) || "hevc".equals(sc))) {
+                t.quality = t.quality + " · " + ("av1".equals(sc) ? "AV1" : ("hevc".equals(sc) ? "H.265" : "H.264"));
+            }
             int wantQn = t.qn;
             t.qn = stream.optInt("qn", t.qn);
             boolean noCookie = cookie == null || cookie.length() == 0;
@@ -437,7 +503,7 @@ public class DownloadManager {
                 so.put("backups", new JSONArray());
                 segs.put(so);
             }
-            File resultFile;
+            File resultFile = null;
             if (segs != null && segs.length() > 0) {
                 // 整段 / 老接口 durl：可能包含多段（分段视频），全部下载后按顺序拼接，不再只下第 0 段
                 t.status = "download";
@@ -472,6 +538,7 @@ public class DownloadManager {
                             + " bytes=" + merged.length());
                 }
             } else {
+                dashPath = true;
                 String videoUrl = stream.optString("videoUrl");
                 String audioUrl = stream.optString("audioUrl");
                 if (videoUrl.length() == 0 && audioUrl.length() == 0) throw new Exception("没有可用流");
@@ -479,7 +546,9 @@ public class DownloadManager {
                 long vs = stream.optLong("videoSize");
                 long as = stream.optLong("audioSize");
                 if (vs <= 0 && videoUrl.length() > 0) vs = Math.max(0, Fetcher.probe(videoUrl, BiliApi.REF_VIDEO));
-                if (as <= 0 && audioUrl.length() > 0) as = Math.max(0, Fetcher.probe(audioUrl, BiliApi.REF_VIDEO));
+                if (!t.videoOnly && as <= 0 && audioUrl.length() > 0) {
+                    as = Math.max(0, Fetcher.probe(audioUrl, BiliApi.REF_VIDEO));
+                }
                 t.total = vs + as;
 
                 t.status = "download";
@@ -487,7 +556,7 @@ public class DownloadManager {
                     fetch(videoUrl, stream.optJSONArray("videoBackups"), vFile,
                             BiliApi.REF_VIDEO, pg, cc);
                 }
-                if (audioUrl.length() > 0) {
+                if (audioUrl.length() > 0 && !t.videoOnly) {
                     fetch(audioUrl, stream.optJSONArray("audioBackups"), aFile,
                             BiliApi.REF_VIDEO, pg, cc);
                 }
@@ -496,24 +565,91 @@ public class DownloadManager {
                 if (t.audioOnly || videoUrl.length() == 0) {
                     resultFile = new File(tmpDir, t.id + "_audio.m4a");
                     Fetcher.copy(aFile, resultFile);
-                } else {
+                } else if (t.videoOnly) {
+                    // 仅视频：不下载音频、不合并，直接把视频流导出为 .mp4
+                    resultFile = vFile;
+                } else if (burnPlan) {
+                    // 要合成弹幕：先合并到临时文件（转码输入需要完整音视频），随后再合成
                     t.status = "merge";
+                    t.mergePct = 0;
                     File merged = new File(tmpDir, t.id + ".mp4");
-                    if (Muxer.merge(vPath, aPath, merged.getAbsolutePath())) {
+                    if (Muxer.merge(vPath, aPath, merged.getAbsolutePath(), pct -> t.mergePct = pct)) {
                         resultFile = merged;
                     } else {
-                        // 合并失败：分轨导出，至少不白下
                         AppLog.w("Task", t.id + " 合并失败，降级为分轨保存");
                         separate = true;
                         resultFile = null;
                     }
+                } else {
+                    t.status = "merge";
+                    t.mergePct = 0;
+                    // 优先直接合并写入下载目录：免去「先合并到缓存再整文件复制」，长视频快很多且不占双份空间
+                    mergedDirect = tryMergeDirect(t, base, vPath, aPath);
+                    if (!mergedDirect) {
+                        t.mergePct = -1;
+                        File merged = new File(tmpDir, t.id + ".mp4");
+                        if (Muxer.merge(vPath, aPath, merged.getAbsolutePath(), pct -> t.mergePct = pct)) {
+                            resultFile = merged;
+                        } else {
+                            // 合并失败：分轨导出，至少不白下
+                            AppLog.w("Task", t.id + " 合并失败，降级为分轨保存");
+                            separate = true;
+                            resultFile = null;
+                        }
+                    }
                 }
             }
-            if (t.cancelled) throw new Exception("已取消");
+            // 弹幕：合成到视频内（仅 DASH 单个视频文件；仅音频 / durl / 合并失败自动改存 XML）
+            if (burnPlan) dmXml = BiliApi.danmaku(t.cid);
+            if (burnPlan && dashPath && !separate && resultFile != null && !t.audioOnly
+                    && dmXml != null && dmXml.length() > 100) {
+                if (t.cancelled) throw new Exception("已取消");
+                t.status = "merge";
+                t.stage = "burn";
+                t.mergePct = 0;
+                long burnStart = System.currentTimeMillis();
+                AppLog.i("Task", t.id + " 开始合成弹幕 " + t.quality + " 不透明度=" + t.dmOpacity + "%");
+                burnedDirect = tryBurnDirect(t, base, resultFile.getAbsolutePath(), dmXml);
+                if (t.cancelled) {
+                    if (burnedDirect) discardDirect(t);
+                    throw new Exception("已取消");
+                }
+                if (burnedDirect) {
+                    burned = true;
+                } else {
+                    File burnedFile = new File(tmpDir, t.id + "_burn.mp4");
+                    if (Burner.burn(resultFile.getAbsolutePath(), dmXml, burnedFile.getAbsolutePath(),
+                            t.dmOpacity, pct -> t.mergePct = pct, () -> t.cancelled)) {
+                        if (t.cancelled) throw new Exception("已取消");
+                        resultFile = burnedFile;
+                        burned = true;
+                    } else {
+                        if (t.cancelled) throw new Exception("已取消");
+                        burnFailed = true;
+                        AppLog.w("Task", t.id + " 弹幕合成失败，保留原视频");
+                    }
+                }
+                t.stage = "";
+                t.mergePct = -1;
+                if (burned) {
+                    // 合成会重新编码成 H.264，质量标签里的编码同步改掉
+                    t.quality = t.quality.replaceAll(" · (AV1|H\\.265|H\\.264)$", "") + " · H.264";
+                    AppLog.i("Task", t.id + " 弹幕合成完成 耗时="
+                            + ((System.currentTimeMillis() - burnStart) / 1000) + "s");
+                }
+            }
 
-            // 文件名
-            String base = safe(t.name);
-            if (separate) {
+            if (t.cancelled) {
+                if (mergedDirect || burnedDirect) discardDirect(t);   // 取消时把已直接写入下载目录的文件也删掉
+                throw new Exception("已取消");
+            }
+
+            // 文件名（base 已在前面算好）
+            if (burnedDirect) {
+                // 合成弹幕并直接写入下载目录：t.filePath / t.uri / t.files 均已填好
+            } else if (mergedDirect) {
+                // 已直接写入下载目录：t.filePath / t.uri / t.files 均已填好
+            } else if (separate) {
                 String[] r1 = export(vFile, base + "_视频.mp4", "video/mp4");
                 String[] r2 = export(aFile, base + "_音频.m4a", "audio/mp4");
                 t.filePath = r1[0];
@@ -535,22 +671,34 @@ public class DownloadManager {
                 trackExported(t, res);
             }
 
-            // 弹幕
-            if (danmaku && t.cid > 0) {
-                String xml = BiliApi.danmaku(t.cid);
-                if (xml != null && xml.length() > 100) {
-                    try {
-                        String xmlUri = exportText(xml.getBytes("UTF-8"), safe(t.name) + ".xml", "text/xml");
-                        if (xmlUri != null && xmlUri.length() > 0) {
-                            t.files.add(xmlUri);
-                            t.note = "已附带弹幕";
-                        }
-                    } catch (Exception ignored) {}
+            // 弹幕：合成模式已在上面完成；其余情况保存 XML（合成失败也会兜底存 XML）
+            String dmNote = "";
+            if (t.danmaku && t.cid > 0) {
+                if (burned) {
+                    dmNote = "已合成弹幕";
+                } else {
+                    if (dmXml == null) dmXml = BiliApi.danmaku(t.cid);
+                    if (dmXml != null && dmXml.length() > 100) {
+                        try {
+                            String xmlUri = exportText(dmXml.getBytes("UTF-8"), safe(t.name) + ".xml", "text/xml");
+                            if (xmlUri != null && xmlUri.length() > 0) {
+                                t.files.add(xmlUri);
+                                dmNote = burnFailed ? "弹幕合成失败，已保存 XML" : "已附带弹幕";
+                            }
+                        } catch (Exception ignored) {}
+                    } else if (burnFailed) {
+                        dmNote = "弹幕合成失败";
+                    }
                 }
+            }
+            if (dmNote.length() > 0) {
+                t.note = (t.note == null || t.note.length() == 0) ? dmNote : (t.note + " · " + dmNote);
             }
 
             t.status = "done";
+            if (t.done > t.total) t.total = t.done;      // 探测失败时按实际下载字节修正
             t.done = t.total > 0 ? t.total : t.done;
+            t.mergePct = -1;
             t.speed = 0;
             AppLog.i("Task", "任务完成 " + t.id + " 质量=" + t.quality + " bytes=" + t.done
                     + " 耗时=" + ((System.currentTimeMillis() - t0) / 1000) + "s");
@@ -565,6 +713,8 @@ public class DownloadManager {
                 AppLog.e("Task", "任务失败 " + t.id + " bvid=" + t.bvid + " qn=" + t.qn + ": " + t.error);
             }
             t.speed = 0;
+            t.stage = "";
+            t.mergePct = -1;
         } finally {
             t.running = false;
             // 成功：清掉该任务的全部临时文件（视频 / 音频 / 分片 / 中间文件）
@@ -637,6 +787,198 @@ public class DownloadManager {
             return u.getProtocol() + "://" + host + (port > 0 ? ":" + port : "") + "/";
         } catch (Exception e) {
             return null;
+        }
+    }
+
+    /** 取消时丢弃已直接写入下载目录的文件（避免取消的任务留下孤儿文件） */
+    private void discardDirect(Task t) {
+        if (t == null) return;
+        for (String f : new ArrayList<>(t.files)) {
+            if (f == null || f.length() == 0) continue;
+            try {
+                if (f.startsWith("content://")) {
+                    ctx.getContentResolver().delete(Uri.parse(f), null, null);
+                } else {
+                    String p = f.startsWith("file://") ? f.substring(7) : f;
+                    if (p.startsWith("/")) {
+                        //noinspection ResultOfMethodCallIgnored
+                        new File(p).delete();
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+        t.files.clear();
+        t.filePath = "";
+        t.uri = "";
+    }
+
+    /**
+     * 合并并直接写入下载目录（Android 10+ 写 MediaStore 文件描述符；旧系统/不保存到下载目录写普通文件）。
+     * 成功时填好 t.filePath / t.uri / t.files 并返回 true；失败返回 false 由调用方回退到临时文件合并。
+     */
+    private boolean tryMergeDirect(Task t, String base, String vPath, String aPath) {
+        String fileName = base + ".mp4";
+        if (autoSave && Build.VERSION.SDK_INT >= 29) {
+            Uri uri = null;
+            android.os.ParcelFileDescriptor pfd = null;
+            try {
+                ContentValues cv = new ContentValues();
+                cv.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName);
+                cv.put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4");
+                cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/bili-saver");
+                cv.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                uri = ctx.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                if (uri == null) return false;
+                pfd = ctx.getContentResolver().openFileDescriptor(uri, "rw");
+                if (pfd == null) {
+                    ctx.getContentResolver().delete(uri, null, null);
+                    return false;
+                }
+                boolean ok = Muxer.mergeToFd(vPath, aPath, pfd.getFileDescriptor(), pct -> t.mergePct = pct);
+                try { pfd.close(); } catch (Exception ignored) {}
+                pfd = null;
+                if (!ok) {
+                    ctx.getContentResolver().delete(uri, null, null);
+                    return false;
+                }
+                ContentValues doneCv = new ContentValues();
+                doneCv.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                try { ctx.getContentResolver().update(uri, doneCv, null, null); } catch (Exception ignored) {}
+                t.filePath = "/Download/bili-saver/" + fileName;
+                t.uri = uri.toString();
+                t.files.add(uri.toString());
+                AppLog.i("Task", "合并完成并直接写入下载目录 " + fileName);
+                return true;
+            } catch (Throwable e) {
+                AppLog.w("Task", "直接合并写入失败，回退临时文件: " + e.getClass().getSimpleName());
+                try { if (pfd != null) pfd.close(); } catch (Exception ignored) {}
+                try { if (uri != null) ctx.getContentResolver().delete(uri, null, null); } catch (Exception ignored) {}
+                return false;
+            }
+        }
+        // autoSave=false 或 Android 10 以下：目标是普通文件，直接合并写入
+        try {
+            File dest;
+            if (!autoSave) {
+                File outDir = ctx.getExternalFilesDir("bili-saver");
+                if (outDir == null) outDir = new File(ctx.getFilesDir(), "bili-saver");
+                //noinspection ResultOfMethodCallIgnored
+                outDir.mkdirs();
+                dest = new File(outDir, fileName);
+            } else {
+                File dir = new File(Environment.getExternalStoragePublicDirectory(
+                        Environment.DIRECTORY_DOWNLOADS), "bili-saver");
+                //noinspection ResultOfMethodCallIgnored
+                dir.mkdirs();
+                dest = new File(dir, fileName);
+            }
+            //noinspection ResultOfMethodCallIgnored
+            if (dest.exists()) dest.delete();
+            if (!Muxer.merge(vPath, aPath, dest.getAbsolutePath(), pct -> t.mergePct = pct)) {
+                //noinspection ResultOfMethodCallIgnored
+                dest.delete();
+                return false;
+            }
+            if (!autoSave) {
+                t.filePath = dest.getAbsolutePath();
+                t.uri = "";
+                trackExported(t, new String[]{dest.getAbsolutePath(), ""});
+            } else {
+                t.filePath = "/Download/bili-saver/" + fileName;
+                t.uri = "file://" + dest.getAbsolutePath();
+                trackExported(t, new String[]{t.filePath, t.uri});
+            }
+            AppLog.i("Task", "合并完成并直接写入 " + dest.getAbsolutePath());
+            return true;
+        } catch (Throwable e) {
+            AppLog.w("Task", "直接合并写入失败，回退临时文件: " + e.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    /**
+     * 合成弹幕并直接写入下载目录（Android 10+ 写 MediaStore 文件描述符；旧系统/不保存到下载目录写普通文件）。
+     * 成功时填好 t.filePath / t.uri / t.files 并返回 true；失败返回 false 由调用方回退到临时文件合成。
+     */
+    private boolean tryBurnDirect(Task t, String base, String srcPath, String xml) {
+        String fileName = base + ".mp4";
+        if (autoSave && Build.VERSION.SDK_INT >= 29) {
+            Uri uri = null;
+            android.os.ParcelFileDescriptor pfd = null;
+            try {
+                ContentValues cv = new ContentValues();
+                cv.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName);
+                cv.put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4");
+                cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/bili-saver");
+                cv.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                uri = ctx.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                if (uri == null) return false;
+                pfd = ctx.getContentResolver().openFileDescriptor(uri, "rw");
+                if (pfd == null) {
+                    ctx.getContentResolver().delete(uri, null, null);
+                    return false;
+                }
+                boolean ok = Burner.burnToFd(srcPath, xml, pfd.getFileDescriptor(), t.dmOpacity,
+                        pct -> t.mergePct = pct, () -> t.cancelled);
+                try { pfd.close(); } catch (Exception ignored) {}
+                pfd = null;
+                if (!ok || t.cancelled) {
+                    ctx.getContentResolver().delete(uri, null, null);
+                    return false;
+                }
+                ContentValues doneCv = new ContentValues();
+                doneCv.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                try { ctx.getContentResolver().update(uri, doneCv, null, null); } catch (Exception ignored) {}
+                t.filePath = "/Download/bili-saver/" + fileName;
+                t.uri = uri.toString();
+                t.files.add(uri.toString());
+                AppLog.i("Task", "弹幕合成完成并直接写入下载目录 " + fileName);
+                return true;
+            } catch (Throwable e) {
+                AppLog.w("Task", "直接合成写入失败，回退临时文件: " + e.getClass().getSimpleName());
+                try { if (pfd != null) pfd.close(); } catch (Exception ignored) {}
+                try { if (uri != null) ctx.getContentResolver().delete(uri, null, null); } catch (Exception ignored) {}
+                return false;
+            }
+        }
+        // autoSave=false 或 Android 10 以下：目标是普通文件，直接合成写入
+        try {
+            File dest;
+            if (!autoSave) {
+                File outDir = ctx.getExternalFilesDir("bili-saver");
+                if (outDir == null) outDir = new File(ctx.getFilesDir(), "bili-saver");
+                //noinspection ResultOfMethodCallIgnored
+                outDir.mkdirs();
+                dest = new File(outDir, fileName);
+            } else {
+                File dir = new File(Environment.getExternalStoragePublicDirectory(
+                        Environment.DIRECTORY_DOWNLOADS), "bili-saver");
+                //noinspection ResultOfMethodCallIgnored
+                dir.mkdirs();
+                dest = new File(dir, fileName);
+            }
+            //noinspection ResultOfMethodCallIgnored
+            if (dest.exists()) dest.delete();
+            if (!Burner.burn(srcPath, xml, dest.getAbsolutePath(), t.dmOpacity,
+                    pct -> t.mergePct = pct, () -> t.cancelled) || t.cancelled) {
+                //noinspection ResultOfMethodCallIgnored
+                dest.delete();
+                return false;
+            }
+            if (!autoSave) {
+                t.filePath = dest.getAbsolutePath();
+                t.uri = "";
+                trackExported(t, new String[]{dest.getAbsolutePath(), ""});
+            } else {
+                t.filePath = "/Download/bili-saver/" + fileName;
+                t.uri = "file://" + dest.getAbsolutePath();
+                trackExported(t, new String[]{t.filePath, t.uri});
+            }
+            AppLog.i("Task", "弹幕合成完成并直接写入 " + dest.getAbsolutePath());
+            return true;
+        } catch (Throwable e) {
+            AppLog.w("Task", "直接合成写入失败，回退临时文件: " + e.getClass().getSimpleName());
+            return false;
         }
     }
 
@@ -786,6 +1128,9 @@ public class DownloadManager {
                 o.put("speed", Math.round(t.speed));
                 o.put("progress", t.total > 0 ? Math.min(100.0, t.done * 100.0 / t.total) : 0);
                 o.put("audioOnly", t.audioOnly);
+                o.put("videoOnly", t.videoOnly);
+                o.put("mergePct", t.mergePct);
+                o.put("stage", t.stage);
                 arr.put(o);
             } catch (Exception ignored) {}
         }

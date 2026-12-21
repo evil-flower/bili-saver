@@ -373,7 +373,9 @@ public class MainActivity extends android.app.Activity {
                 JSONObject o = new JSONObject(cfgJson);
                 dm.saveConfig(o.optInt("threads", 8), o.optInt("maxTask", 2),
                         o.optInt("qn", 80), o.optBoolean("danmaku", false),
-                        o.optBoolean("autoSave", true));
+                        o.optBoolean("autoSave", true),
+                        o.optString("codec", "auto"), o.optString("mode", "both"),
+                        o.optString("danmakuMode", "burn"), o.optInt("dmOpacity", 100));
             } catch (Exception ignored) {}
         }
 
@@ -619,11 +621,12 @@ public class MainActivity extends android.app.Activity {
 
         /** 这个视频实际可选的清晰度（HDR / 4K / 8K 都靠它） */
         @JavascriptInterface
-        public void qualities(String id, String kind, String bvid, String cid, String ep) {
+        public void qualities(String id, String kind, String bvid, String cid, String ep, String aid) {
             new Thread(() -> {
                 String res;
                 try {
                     res = BiliApi.qualities(kind, bvid == null ? "" : bvid,
+                            Long.parseLong(aid == null || aid.length() == 0 ? "0" : aid),
                             Long.parseLong(cid == null || cid.length() == 0 ? "0" : cid),
                             Long.parseLong(ep == null || ep.length() == 0 ? "0" : ep)).toString();
                 } catch (Exception e) {
@@ -635,14 +638,16 @@ public class MainActivity extends android.app.Activity {
 
         /** 某个清晰度的体积估算（下载前预览用） */
         @JavascriptInterface
-        public void qualitySize(String id, String kind, String bvid, String cid, String ep, String qn) {
+        public void qualitySize(String id, String kind, String bvid, String cid, String ep, String qn, String codec, String aid) {
             new Thread(() -> {
                 String res;
                 try {
                     res = BiliApi.qualitySize(kind, bvid == null ? "" : bvid,
+                            Long.parseLong(aid == null || aid.length() == 0 ? "0" : aid),
                             Long.parseLong(cid == null || cid.length() == 0 ? "0" : cid),
                             Long.parseLong(ep == null || ep.length() == 0 ? "0" : ep),
-                            Integer.parseInt(qn == null || qn.length() == 0 ? "0" : qn)).toString();
+                            Integer.parseInt(qn == null || qn.length() == 0 ? "0" : qn),
+                            codec == null || codec.length() == 0 ? "auto" : codec).toString();
                 } catch (Exception e) {
                     res = "{\"ok\":false}";
                 }

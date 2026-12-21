@@ -96,12 +96,64 @@ public class BiliApi {
         return sb.toString();
     }
 
+    static byte[] readBytes(InputStream in) throws IOException {
+        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+        try { in.close(); } catch (Exception ignored) {}
+        return bo.toByteArray();
+    }
+
+    /** 解 raw deflate（raw=true）或 zlib 包装的 deflate（raw=false）；均失败抛异常 */
+    static byte[] inflate(byte[] data, boolean raw) throws IOException {
+        java.util.zip.Inflater inf = new java.util.zip.Inflater(raw);
+        try {
+            inf.setInput(data);
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            while (!inf.finished()) {
+                int n = inf.inflate(buf);
+                if (n == 0) {
+                    if (inf.needsInput() || inf.needsDictionary()) break;
+                } else {
+                    bo.write(buf, 0, n);
+                }
+            }
+            return bo.toByteArray();
+        } catch (Exception e) {
+            throw new IOException("解压失败: " + e.getMessage());
+        } finally {
+            try { inf.end(); } catch (Exception ignored) {}
+        }
+    }
+
     public static String get(String url, String referer) throws IOException {
         try {
             HttpURLConnection c = open(url, referer);
             int code = c.getResponseCode();
             InputStream in = (code >= 200 && code < 400) ? c.getInputStream() : c.getErrorStream();
-            String body = in == null ? "" : readAll(in);
+            byte[] raw = in == null ? new byte[0] : readBytes(in);
+            // 弹幕接口即使带了 Accept-Encoding: identity 仍返回 Content-Encoding: deflate（裸 deflate），
+            // 直接按文本读会乱码/损坏，这里按响应头统一解压（gzip / deflate 裸流或 zlib 包装都兼容）
+            String ce = c.getContentEncoding();
+            if (raw.length > 0 && ce != null) {
+                ce = ce.toLowerCase();
+                try {
+                    if (ce.contains("gzip")) {
+                        raw = readBytes(new java.util.zip.GZIPInputStream(new java.io.ByteArrayInputStream(raw)));
+                    } else if (ce.contains("deflate")) {
+                        try {
+                            raw = inflate(raw, true);
+                        } catch (IOException e1) {
+                            raw = inflate(raw, false);
+                        }
+                    }
+                } catch (Exception e) {
+                    AppLog.w("Http", "解压响应失败(" + ce + "): " + e.getMessage());
+                }
+            }
+            String body = raw.length == 0 ? "" : new String(raw, "UTF-8");
             c.disconnect();
             if (code == 412) {
                 AppLog.w("Http", "HTTP 412 风控拦截 " + AppLog.hostPath(url));
@@ -186,6 +238,27 @@ public class BiliApi {
         return null;
     }
 
+    /** B 站 DRM（Widevine / bili_drm）加密内容的统一提示文案；不尝试解密，直接明确拒绝 */
+    public static final String DRM_MSG = "该视频受 B 站 DRM 加密保护，无法直接下载";
+
+    /** 接口 is_drm 可能是布尔 true / 数字 1 / 字符串 "true"，统一判断 */
+    static boolean isDrm(JSONObject d) {
+        if (d == null) return false;
+        Object o = d.opt("is_drm");
+        if (o instanceof Boolean) return (Boolean) o;
+        if (o instanceof Number) return ((Number) o).intValue() != 0;
+        String v = String.valueOf(o);
+        return "true".equalsIgnoreCase(v) || "1".equals(v);
+    }
+
+    static long parseLongSafe(String v) {
+        try {
+            return Long.parseLong(v);
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
     static String pick(String s, String regex, int group) {
         Matcher m = Pattern.compile(regex, Pattern.CASE_INSENSITIVE).matcher(s);
         if (m.find()) return m.group(group);
@@ -230,12 +303,26 @@ public class BiliApi {
                 if (url.contains("b23.tv") || url.contains("bili2233.cn")) url = resolveShort(url);
             }
 
+            // B 站课程（芝士 /cheese/play/ss… 整门课 或 /cheese/play/ep… 具体课时）：
+            // 课程接口与番剧不互通；分享出的 b23.tv 短链每次都不一样，跳转后才是真正的课程地址
+            long cheeseSs = 0, cheeseEp = 0;
+            Matcher cm = Pattern.compile("/cheese/play/(ss|ep)(\\d+)", Pattern.CASE_INSENSITIVE).matcher(url);
+            if (cm.find()) {
+                if ("ss".equalsIgnoreCase(cm.group(1))) cheeseSs = parseLongSafe(cm.group(2));
+                else cheeseEp = parseLongSafe(cm.group(2));
+            } else if (url.contains("cheese")) {
+                String v = pick(url, "[?&]season_id=(\\d+)", 1);
+                if (v != null) cheeseSs = parseLongSafe(v);
+                v = pick(url, "[?&]ep_id=(\\d+)", 1);
+                if (v != null) cheeseEp = parseLongSafe(v);
+            }
+
             String bv = pick(url, "(BV[0-9A-Za-z]{10})", 1);
             String epId = pick(url, "ep(\\d+)", 1);
             String ssId = pick(url, "ss(\\d+)", 1);
             String avId = pick(url, "av(\\d{3,})", 1);
 
-            if (bv == null && epId == null && ssId == null && avId == null) {
+            if (cheeseSs <= 0 && cheeseEp <= 0 && bv == null && epId == null && ssId == null && avId == null) {
                 // 允许直接粘贴 BV 号 / av 号
                 bv = pick(url, "^(BV[0-9A-Za-z]{10})$", 1);
                 if (bv == null) throw new IOException("没识别出视频链接，支持 BV/av/ep/ss 与 b23.tv 短链");
@@ -249,7 +336,13 @@ public class BiliApi {
             }
 
             JSONObject res;
-            if (bv != null) res = parseVideo(bv, pPage);
+            if (cheeseSs > 0 || cheeseEp > 0) {
+                if (cheeseEp <= 0) {
+                    String qep = pick(url, "[?&]ep_id=(\\d+)", 1);
+                    if (qep != null) cheeseEp = parseLongSafe(qep);   // 课程链接带具体课时
+                }
+                res = parseCheese(cheeseSs, cheeseEp);
+            } else if (bv != null) res = parseVideo(bv, pPage);
             else if (epId != null) res = parsePgc("ep_id", epId);
             else if (ssId != null) res = parsePgc("season_id", ssId);
             else res = parseVideo("av" + avId, pPage);
@@ -385,6 +478,68 @@ public class BiliApi {
         return res;
     }
 
+    /**
+     * B 站课程（芝士课堂）：/cheese/play/ss{season_id} 或 /cheese/play/ep{ep_id}。
+     * 课程接口为 api.bilibili.com/pugv/view/web/season（不区分番剧 pgc，直接访问番剧接口会 -404）。
+     * 分享链接只有 ss 时默认选中第 1 课时；带 ep / ep_id 时选中对应课时。
+     */
+    static JSONObject parseCheese(long seasonId, long wantEp) throws Exception {
+        String q = seasonId > 0 ? ("season_id=" + seasonId) : ("ep_id=" + wantEp);
+        JSONObject r = getJson("https://api.bilibili.com/pugv/view/web/season?" + q, REF_VIDEO);
+        if (r.optInt("code") != 0 || r.optJSONObject("data") == null) {
+            String msg = r.optString("message");
+            throw new IOException("课程接口错误 " + r.optInt("code") + (msg.length() > 0 ? ": " + msg : ""));
+        }
+        JSONObject d = r.getJSONObject("data");
+        JSONObject res = new JSONObject();
+        res.put("kind", "cheese");
+        res.put("title", d.optString("title"));
+        JSONObject up = d.optJSONObject("up_info");
+        String upName = up == null ? "" : up.optString("uname");
+        res.put("owner", upName.length() > 0 ? upName : "B站课程");
+        res.put("cover", thumb(d.optString("cover")));
+        res.put("bvid", "");
+        res.put("ep", wantEp > 0 ? wantEp : 0);
+
+        JSONArray groups = new JSONArray();
+        int count = 0;
+        JSONArray eps = d.optJSONArray("episodes");
+        if (eps != null && eps.length() > 0) {
+            JSONArray items = new JSONArray();
+            long pickEp = wantEp;
+            for (int i = 0; i < eps.length(); i++) {
+                JSONObject e = eps.getJSONObject(i);
+                long id = e.optLong("id");
+                JSONObject item = new JSONObject();
+                item.put("kind", "cheese");
+                item.put("bvid", "");
+                item.put("aid", e.optLong("aid"));
+                item.put("cid", e.optLong("cid"));
+                item.put("ep", id);
+                item.put("title", e.optString("title"));
+                item.put("dur", e.optLong("duration"));
+                String label = e.optString("label");
+                if (label.length() == 0) label = e.optString("badge");
+                if (label.length() > 0) item.put("badge", label);
+                if (pickEp > 0 && id == pickEp) item.put("cur", true);
+                items.put(item);
+                count++;
+            }
+            if (pickEp <= 0 && items.length() > 0) {
+                JSONObject first = items.getJSONObject(0);
+                first.put("cur", true);            // 整门课的分享链接：默认选中第 1 课时
+                res.put("ep", first.optLong("ep"));
+            }
+            JSONObject g = new JSONObject();
+            g.put("name", "课程目录 (" + eps.length() + ")");
+            g.put("items", items);
+            groups.put(g);
+        }
+        res.put("groups", groups);
+        res.put("count", count);
+        return res;
+    }
+
     static JSONObject parsePgc(String idKey, String idVal) throws Exception {
         JSONObject r = getJson("https://api.bilibili.com/pgc/view/web/season?" + idKey + "=" + idVal, REF_BANGUMI);
         if (r.optInt("code") != 0 || r.optJSONObject("result") == null) {
@@ -494,12 +649,19 @@ public class BiliApi {
         }
     }
 
-    static JSONObject playurlRaw(String kind, String bvid, long cid, long ep, int qn) throws Exception {
+    static JSONObject playurlRaw(String kind, String bvid, long aid, long cid, long ep, int qn) throws Exception {
         boolean pgc = "pgc".equals(kind);
+        boolean cheese = "cheese".equals(kind);
         ensureBuvid();
         if (qn <= 0) qn = 127;
         String url;
-        if (pgc) {
+        if (cheese) {
+            // 课程专用接口：avid + ep_id + cid 都必传；最高档位为 120（4K），127 不在课程档位表里
+            int rq = Math.min(qn, 120);
+            url = "https://api.bilibili.com/pugv/player/web/playurl?avid=" + aid
+                    + "&ep_id=" + ep + "&cid=" + cid + "&qn=" + rq
+                    + "&fnval=4048&fourk=1&platform=pc";
+        } else if (pgc) {
             url = "https://api.bilibili.com/pgc/player/web/playurl?ep_id=" + ep
                     + "&cid=" + cid + "&qn=" + qn + "&fnval=4048&fourk=1&platform=pc";
         } else {
@@ -511,6 +673,7 @@ public class BiliApi {
         if (code != 0) {
             String msg = r.optString("message");
             if (code == -10403) msg = "该清晰度需要大会员";
+            if (cheese && code == -403) msg = "课程未购买或当前账号无观看权限，请确认已登录购买该课程的账号";
             throw new IOException(msg.length() == 0 ? ("接口错误 " + code) : msg);
         }
         return r;
@@ -520,12 +683,18 @@ public class BiliApi {
      * 这个视频实际有哪些清晰度（HDR / 4K / 8K 都在这里，不能写死）。
      * 返回 { ok, items:[{qn,name}] }
      */
-    public static JSONObject qualities(String kind, String bvid, long cid, long ep) {
+    public static JSONObject qualities(String kind, String bvid, long aid, long cid, long ep) {
         JSONObject out = new JSONObject();
         try {
-            JSONObject r = playurlRaw(kind, bvid, cid, ep, 127);
+            JSONObject r = playurlRaw(kind, bvid, aid, cid, ep, 127);
             JSONObject d = "pgc".equals(kind) ? r.optJSONObject("result") : r.optJSONObject("data");
             if (d == null) throw new IOException("没有播放数据");
+            if (isDrm(d)) {
+                out.put("ok", false);
+                out.put("drm", true);
+                out.put("msg", DRM_MSG);
+                return out;
+            }
 
             JSONArray items = new JSONArray();
             JSONArray aq = d.optJSONArray("accept_quality");
@@ -569,14 +738,67 @@ public class BiliApi {
     }
 
     /**
-     * 取播放地址。返回 { videoUrl, videoBackups[], audioUrl, audioBackups[], size, qn, codec, durl }
+     * 选视频流：先按 qn 上限取最高可用档（H.264 / H.265 / AV1 三选一），再按编码偏好选流。
+     * codecPref: "auto" / "avc" / "hevc" / "av1"；qn<=0 表示自动（不限档位）。
+     * 首选编码在该档位不存在时，按 avc → av1 → hevc 的顺序回退到可用编码。
      */
-    public static JSONObject playurl(String kind, String bvid, long cid, long ep, int qn, boolean audioOnly)
-            throws Exception {
+    static JSONObject pickVideo(JSONArray videos, int qn, String codecPref) {
+        if (videos == null || videos.length() == 0) return null;
+        int limit = qn > 0 ? qn : 127;
+        int bestQn = -1;
+        for (int i = 0; i < videos.length(); i++) {
+            JSONObject v = videos.optJSONObject(i);
+            if (v == null) continue;
+            if (v.optInt("id") > limit) continue;
+            int cc = v.optInt("codecid");
+            if (cc != 7 && cc != 12 && cc != 13) continue;
+            if (v.optInt("id") > bestQn) bestQn = v.optInt("id");
+        }
+        if (bestQn > 0) {
+            JSONObject avc = null, hevc = null, av1 = null;
+            for (int i = 0; i < videos.length(); i++) {
+                JSONObject v = videos.optJSONObject(i);
+                if (v == null || v.optInt("id") != bestQn) continue;
+                int cc = v.optInt("codecid");
+                if (cc == 7 && avc == null) avc = v;
+                if (cc == 12 && hevc == null) hevc = v;
+                if (cc == 13 && av1 == null) av1 = v;
+            }
+            if ("hevc".equals(codecPref)) return hevc != null ? hevc : firstOf(avc, av1);
+            if ("av1".equals(codecPref)) return av1 != null ? av1 : firstOf(avc, hevc);
+            if ("avc".equals(codecPref)) return avc != null ? avc : firstOf(av1, hevc);
+            return avc != null ? avc : firstOf(av1, hevc);       // auto：优先 H.264
+        }
+        // 兜底：qn 上限内只有其它编码 → 取最高档第一条
+        JSONObject fallback = null;
+        int fbQn = -1;
+        for (int i = 0; i < videos.length(); i++) {
+            JSONObject v = videos.optJSONObject(i);
+            if (v == null) continue;
+            if (v.optInt("id") > limit) continue;
+            if (v.optInt("id") > fbQn) { fbQn = v.optInt("id"); fallback = v; }
+        }
+        if (fallback == null) fallback = videos.optJSONObject(0);
+        return fallback;
+    }
+
+    private static JSONObject firstOf(JSONObject a, JSONObject b) {
+        return a != null ? a : b;
+    }
+
+    /**
+     * 取播放地址。返回 { videoUrl, videoBackups[], audioUrl, audioBackups[], size, qn, codec, durl }
+     * codecPref: "auto" / "avc" / "hevc" / "av1"
+     */
+    public static JSONObject playurl(String kind, String bvid, long aid, long cid, long ep, int qn,
+                                     boolean audioOnly, String codecPref) throws Exception {
         boolean pgc = "pgc".equals(kind);
-        JSONObject r = playurlRaw(kind, bvid, cid, ep, qn);
+        JSONObject r = playurlRaw(kind, bvid, aid, cid, ep, qn);
         JSONObject d = pgc ? r.optJSONObject("result") : r.optJSONObject("data");
         if (d == null) throw new IOException("没有拿到播放数据");
+        // 付费课程 / 版权内容带 B 站 DRM（is_drm=true，流为加密数据）：拿到的字节无法解码，
+        // 直接明确报错，避免拼出损坏的 mp4
+        if (isDrm(d)) throw new IOException(DRM_MSG);
 
         JSONObject out = new JSONObject();
         JSONObject dash = d.optJSONObject("dash");
@@ -604,6 +826,8 @@ public class BiliApi {
             if (aqn <= 0) aqn = qn > 0 ? qn : 127;
             String fmt = d.optString("format", "mp4");
             if (fmt.length() == 0) fmt = "mp4";
+            // 课程等 durl 接口 format 可能带清晰度后缀（flv_p60 / flv720），统一成 flv 交给下载端按 FLV 拼接
+            if (fmt.toLowerCase(java.util.Locale.ROOT).startsWith("flv")) fmt = "flv";
             out.put("segments", segs);
             out.put("durl", segs.getJSONObject(0).optString("url"));   // 兼容字段：首段
             out.put("size", sum);
@@ -619,30 +843,18 @@ public class BiliApi {
         JSONArray videos = dash.optJSONArray("video");
         JSONArray audios = dash.optJSONArray("audio");
 
-        JSONObject best = null;
-        int bestQn = -1;
-        for (int i = 0; videos != null && i < videos.length(); i++) {
-            JSONObject v = videos.getJSONObject(i);
-            int id = v.optInt("id");
-            if (id > qn) continue;
-            if (id > bestQn) {
-                best = v;
-                bestQn = id;
-            } else if (id == bestQn && best != null && v.optInt("codecid") == 7
-                    && best.optInt("codecid") != 7) {
-                best = v; // 同清晰度优先 AVC，兼容性最好
-            }
-        }
-        if (best == null && videos != null && videos.length() > 0) {
-            best = videos.getJSONObject(0);
-            bestQn = best.optInt("id");
-        }
+        JSONObject best = pickVideo(videos, qn, codecPref);
         if (best == null) throw new IOException("没有找到视频流");
+        int bestQn = best.optInt("id");
 
+        // 普通视频接口 dash 用 camelCase（baseUrl / backupUrl）；课程（pugv）接口用 snake_case（base_url / backup_url）
         if (!audioOnly) {
-            out.put("videoUrl", best.optString("baseUrl"));
-            out.put("videoBackups", best.optJSONArray("backupUrl") == null
-                    ? new JSONArray() : best.getJSONArray("backupUrl"));
+            String vu = best.optString("baseUrl");
+            if (vu.length() == 0) vu = best.optString("base_url");
+            JSONArray vb = best.optJSONArray("backupUrl");
+            if (vb == null) vb = best.optJSONArray("backup_url");
+            out.put("videoUrl", vu == null ? "" : vu);
+            out.put("videoBackups", vb == null ? new JSONArray() : vb);
         }
 
         JSONObject bestA = null;
@@ -656,9 +868,12 @@ public class BiliApi {
             }
         }
         if (bestA != null) {
-            out.put("audioUrl", bestA.optString("baseUrl"));
-            out.put("audioBackups", bestA.optJSONArray("backupUrl") == null
-                    ? new JSONArray() : bestA.getJSONArray("backupUrl"));
+            String au = bestA.optString("baseUrl");
+            if (au.length() == 0) au = bestA.optString("base_url");
+            JSONArray ab = bestA.optJSONArray("backupUrl");
+            if (ab == null) ab = bestA.optJSONArray("backup_url");
+            out.put("audioUrl", au == null ? "" : au);
+            out.put("audioBackups", ab == null ? new JSONArray() : ab);
             out.put("audioSize", bestA.optLong("size"));
         }
 
@@ -688,26 +903,37 @@ public class BiliApi {
      * 返回 { ok, qn, quality, bytes, vBytes, aBytes, vbps, abps, dur, source }
      * 规则和 playurl() 完全一致：挑 id<=qn 的最高档（同档优先 AVC），配最高码率音轨；
      * 接口给了 size 就直接用，没有就用 bandwidth × 时长 / 8 估算。
-     * qn 传 0 表示"自动"（接口自己挑最高可用）。
+     * qn 传 0 表示"自动"（接口自己挑最高可用）；codecPref 与下载选流保持一致（auto/avc/hevc/av1）。
      */
-    public static JSONObject qualitySize(String kind, String bvid, long cid, long ep, int qn) {
+    public static JSONObject qualitySize(String kind, String bvid, long aid, long cid, long ep, int qn,
+                                         String codecPref) {
         JSONObject out = new JSONObject();
         try {
-            JSONObject r = playurlRaw(kind, bvid, cid, ep, qn);
+            JSONObject r = playurlRaw(kind, bvid, aid, cid, ep, qn);
             JSONObject d = "pgc".equals(kind) ? r.optJSONObject("result") : r.optJSONObject("data");
             if (d == null) throw new IOException("没有播放数据");
             out.put("qn", qn);
+            // DRM 加密内容：先明确标记出来（体积照算没有意义，流也解不开）
+            if (isDrm(d)) {
+                out.put("ok", false);
+                out.put("drm", true);
+                out.put("msg", DRM_MSG);
+                return out;
+            }
 
             JSONObject dash = d.optJSONObject("dash");
             long dur = 0;
             if (dash != null) dur = dash.optLong("duration");
             if (dur <= 0) dur = d.optLong("duration");
+            if (dur <= 0) dur = d.optLong("timelength") / 1000L;   // 课程 durl 接口只有毫秒 timelength
 
-            // 老接口兜底：整段 mp4
+            // 老接口 / 课程兜底：整段（可能多段）durl
             JSONArray durl = d.optJSONArray("durl");
             if (dash == null && durl != null && durl.length() > 0) {
                 long sum = 0;
                 for (int i = 0; i < durl.length(); i++) sum += durl.getJSONObject(i).optLong("size");
+                int aq = d.optInt("quality", qn);
+                if (aq > 0) out.put("qn", aq);
                 out.put("ok", sum > 0);
                 out.put("bytes", sum);
                 out.put("vBytes", sum);
@@ -716,31 +942,16 @@ public class BiliApi {
                 out.put("abps", 0);
                 out.put("dur", dur);
                 out.put("source", "size");
+                out.put("drm", isDrm(d));
                 return out;
             }
 
             JSONArray videos = dash == null ? null : dash.optJSONArray("video");
             JSONArray audios = dash == null ? null : dash.optJSONArray("audio");
 
-            JSONObject best = null;
-            int bestQn = -1;
-            for (int i = 0; videos != null && i < videos.length(); i++) {
-                JSONObject v = videos.getJSONObject(i);
-                int id = v.optInt("id");
-                if (qn > 0 && id > qn) continue;
-                if (id > bestQn) {
-                    best = v;
-                    bestQn = id;
-                } else if (id == bestQn && best != null && v.optInt("codecid") == 7
-                        && best.optInt("codecid") != 7) {
-                    best = v;
-                }
-            }
-            if (best == null && videos != null && videos.length() > 0) {
-                best = videos.getJSONObject(0);
-                bestQn = best.optInt("id");
-            }
+            JSONObject best = pickVideo(videos, qn, codecPref);
             if (best == null) throw new IOException("没有找到视频流");
+            int bestQn = best.optInt("id");
 
             long vbps = best.optLong("bandwidth");
             long vSize = best.optLong("size");
@@ -778,12 +989,14 @@ public class BiliApi {
             out.put("abps", abps);
             out.put("dur", dur);
             out.put("source", src);
+            out.put("drm", isDrm(d));
         } catch (Exception e) {
             try {
                 String msg = e.getMessage() == null ? e.toString() : e.getMessage();
                 out.put("ok", false);
                 out.put("qn", qn);
                 out.put("msg", msg);
+                if (msg.contains("DRM")) out.put("drm", true);
                 AppLog.w("QualitySize", "体积估算失败 qn=" + qn + ": " + msg);
             } catch (Exception ignored) {}
         }
