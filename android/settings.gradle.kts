@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "bili-saver"
-include ':app'
+include(":app")

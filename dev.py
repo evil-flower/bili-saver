@@ -22,10 +22,10 @@ import sys
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 ANDROID = os.path.join(ROOT, "android")
-GRADLE_FILE = os.path.join(ANDROID, "app", "build.gradle")
+GRADLE_FILE = os.path.join(ANDROID, "app", "build.gradle.kts")
 APK = os.path.join(ANDROID, "app", "build", "outputs", "apk", "release", "app-release.apk")
 DEV_DIR = os.path.join(ROOT, "versions", "dev")
-INDEX = os.path.join(ANDROID, "app", "src", "main", "assets", "index.html")
+CHANGELOG_KT = os.path.join(ANDROID, "app", "src", "main", "java", "com", "evilflower", "bilisave", "ui", "Changelog.kt")
 
 sys.path.insert(0, ROOT)
 import release  # noqa: E402
@@ -33,15 +33,15 @@ import release  # noqa: E402
 
 def read_ver():
     s = open(GRADLE_FILE, encoding="utf-8").read()
-    vc = int(re.search(r"versionCode\s+(\d+)", s).group(1))
-    vn = re.search(r'versionName\s+"([^"]+)"', s).group(1)
+    vc = int(re.search(r"versionCode\s*=\s*(\d+)", s).group(1))
+    vn = re.search(r'versionName\s*=\s*"([^"]+)"', s).group(1)
     return vc, vn
 
 
 def write_ver(vc, vn):
     s = open(GRADLE_FILE, encoding="utf-8").read()
-    s = re.sub(r"versionCode\s+\d+", "versionCode %d" % vc, s)
-    s = re.sub(r'versionName\s+"[^"]+"', 'versionName "%s"' % vn, s)
+    s = re.sub(r"versionCode\s*=\s*\d+", "versionCode = %d" % vc, s)
+    s = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "%s"' % vn, s)
     open(GRADLE_FILE, "w", encoding="utf-8").write(s)
 
 
@@ -90,9 +90,9 @@ def cmd_promote(target, dry=False):
     vc, vn = read_ver()
     if not re.match(r"dev\.\d+\.\d+$", vn):
         sys.exit("当前 versionName 是 %s，不是内部开发版，没有可转正的改动" % vn)
-    idx = open(INDEX, encoding="utf-8").read()
-    if ("v: '%s'" % target) not in idx:
-        sys.exit("index.html 的 CHANGELOG 还没有 v%s 条目：先把本轮改动写进更新日志再转正" % target)
+    idx = open(CHANGELOG_KT, encoding="utf-8").read()
+    if not re.search(r'ChangelogEntry\(\s*"%s"' % re.escape(target), idx):
+        sys.exit("Changelog.kt 的 CHANGELOG 还没有 v%s 条目：先把本轮改动写进更新日志再转正" % target)
     new_vc = vc + 1
     print("转正: %s (vc%d) → v%s (vc%d)" % (vn, vc, target, new_vc))
     if dry:

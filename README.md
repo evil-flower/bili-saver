@@ -1,9 +1,10 @@
 # bili-saver
 
-开源的安卓 B 站（哔哩哔哩）视频下载器：原生 APK，纯 Java + WebView 界面，**零 Gradle 第三方依赖**，
+开源的安卓 B 站（哔哩哔哩）视频下载器：原生 APK，Kotlin + Jetpack Compose 界面（业务逻辑沿用 Java 后端），
+液态玻璃底栏使用 [Backdrop](https://github.com/Kyant0/AndroidLiquidGlass) 真折射采样；
 音视频用系统 `MediaExtractor` + `MediaMuxer` 无损合并，不依赖 ffmpeg。
 
-当前版本 **1.5.2**（versionCode 95）
+当前版本 **1.5.3**（versionCode 106）
 
 > 非官方第三方工具，与哔哩哔哩（Bilibili）官方无任何关联。
 > 请遵守平台用户协议与当地法律法规，不要传播未经授权的下载内容；视频版权归原作者与平台所有。
@@ -49,45 +50,31 @@
 
 | 方式 | 实现 | 说明 |
 |---|---|---|
-| **一键登录** | 打开 B 站官方登录页（`passport.bilibili.com/h5-app/...`） | 手机号 + 短信验证码，或账号密码登录，登录完自动回填 |
-| **扫码登录** | 调 `x/passport-login/web/qrcode/generate` 自己渲染二维码 | 面板里**只有二维码**，不加载网页；轮询 `poll` 接口，扫码确认后自动登录 |
+| **一键登录** | 打开 B 站官方登录页（`passport.bilibili.com/h5-app/...`，`LoginActivity` 内嵌 WebView） | 手机号 + 短信验证码，或账号密码登录，登录完自动回填 |
 
-- 二维码由内置 `qrcodejs`（MIT，19 KB）本地渲染，不联网取图，`qrcode_key` 不外泄给第三方
 - 抓取逻辑：`CookieManager` 读取 `www.bilibili.com` 与 `passport.bilibili.com` 的 Cookie，
   拼出 `SESSDATA / bili_jct / DedeUserID / DedeUserID__ckMd5 / sid`，再用 `nav` 接口校验，通过才写入
 
-> 「一键登录」指在应用内走完官方登录页并自动回填，不是运营商 / 客户端免密授权。
+> 登录指在应用内走完 B 站官方登录页并自动回填，不是运营商 / 客户端免密授权。
 
 ## 界面
 
-- iOS 26 液态玻璃风格 + miuix 留白版式，全部用 HTML / CSS / 原生 DOM 实现，不引入前端框架
-- **悬浮玻璃底栏**：`backdrop-filter` 模糊背后的滚动内容 + 半透明白渐变 + 1px 渐变描边 + 弥散阴影
-- 选中滑块由 JS 逐帧驱动（不用 CSS transition）：
-  - 拖拽 / 翻页时一阶低通黏滞跟随，不过冲；松手用接近临界阻尼的软弹簧吸附最近一格，动画收敛后才切页
-  - 快速甩动带初速度惯性，可跨格
-  - 形变：运动方向后缘拖尾拉长（68% / 32% 非对称）、纵向收细保持体积守恒、内部高光随速度反向滞后
-  - 滑块盖住某个 Tab 多少，它的图标与文字就按比例从灰插值到主色
-  - 长按 160ms 进入拖拽；滑块移动时整条底栏轻微胀大、停稳收回（单次起落）
-- 顶栏为常驻半模糊玻璃，标题居中；开始下载条、关于页顶栏同样玻璃化
+- Kotlin + Jetpack Compose 原生界面（Material 3 基础组件自绘），浅色粉 / 蓝 / 紫三色晕背景，白色卡片 18dp 圆角与柔和阴影
+- **液态玻璃悬浮底栏**：直接移植 BiliNext 的 `BackdropLiquidDock` / `LiquidDockAnimation`，基于 Backdrop 2.0.2 真折射采样（Android 12+ 生效，低版本回退简化胶囊）：
+  - 可见玻璃胶囊：64dp 高圆形胶囊、`#F9F8FE` 半透明底、玻璃折射与顶部高光描边；按压时整枚按 `1 + 16/宽 × press` 放大，整块泛白 6% + 选中项处柔光斑 12%
+  - 选中块透镜：56dp 高圆形，`translateX` 跟随选中位置；按住时表面退淡、高光 / 投影 / 内阴影浮现，`press > 0.04` 开启红蓝色散；`scaleX spring(0.6, 250)` / `scaleY spring(0.7, 250)` 放大到 `78/56 ≈ 1.39×`，并按拖动速度做水滴拉伸
+  - 透镜内是「强调色副本」：同一套三格图标文字全部染主色，按压时内部 1 → 1.2× 放大；隐藏副本只提供采样内容，可见图标只绘制一次（无重影）
+  - 手势：位移 `spring(1, 1000)`、按压 `spring(1, 1000)`、高亮 `spring(0.5, 300)`；按下即蓄力并吸附到手指所在格、按住可直接拖动，松手按最近格落位并立即切页；页面横滑时选中块同步跟手
+- **页面切换**：`AnimatedContent` 照 BiliNext 参数——入页整宽滑入 330ms + 140ms 淡入，出页反向滑出 1/12 宽 280ms + 150ms 淡出，只动 `transform` / `opacity`；下载页「全部 / 进行中 / 已完成」筛选切换时列表亦带左右滑动与淡入淡出
+- 顶栏为常驻玻璃顶栏，标题居中；开始下载条、我的内容底栏同样玻璃化
 - 页面主体支持左右滑动换页（跟手、边界橡皮筋）
-- 背景三处粉 / 蓝 / 紫色晕，白色卡片 18px 圆角 + 双层柔和阴影
 - 应用图标：粉色电视 + 下载箭头矢量图形（透明背景，桌面只显示图形本身），由 SVG 路径直接绘制；512px 透明 PNG 回退
 
 ## 动效
 
-所有交互都有过渡，统一用非线性缓动：
-
-| 变量 | 曲线 | 用途 |
-|---|---|---|
-| `--ease-out` | `cubic-bezier(.22,.9,.24,1)` | 元素进场，快起慢收 |
-| `--ease-io` | `cubic-bezier(.5,0,.2,1)` | 元素退场 |
-| `--spring` | `cubic-bezier(.34,1.45,.5,1)` | 回弹，用于开关 / 按压 |
-| `--springy` | `cubic-bezier(.26,1.32,.44,1)` | 弹层升起 |
-
-- 页面切换按方向左右平移；弹层从底部升起、关闭原路返回（`openOverlay / closeOverlay`）
-- 关于页右进右出；操作条从底栏方向弹起
-- 列表按卡片 45ms 阶梯入场（最多延迟 6 个）；任务卡只为新增项播放动画
-- 微交互：勾选框 `cbPop`、清晰度 chip `chipPop`、开关滑块位移 + 按压拉伸、按钮 / 步进器 / 返回按压缩放
+- 页面切换按方向左右平移（见上）；弹层 / 选择器从底部升起并淡入
+- 列表按卡片阶梯入场；任务卡只为新增项播放动画
+- 微交互：勾选框、清晰度 chip、开关滑块、按钮 / 步进器按压缩放；分段控件选中滑块弹簧平移
 
 ## 安装
 
@@ -96,7 +83,7 @@ Releases 里的 APK 为 release 构建、由项目自有证书签名：`adb inst
 
 ## 构建
 
-需要 **JDK 21**、**Android SDK**（platform 34+、build-tools）与 **Gradle 8.12**，也可用 Android Studio 直接打开 `android/`。
+需要 **JDK 21**、**Android SDK**（platform `android-37.2` / build-tools 37.0.0）与 **Gradle 9.6.1**（AGP 9.5.3、Kotlin Compose 插件 2.5.0），也可用 Android Studio 直接打开 `android/`。
 
 ```bash
 cd android
@@ -116,21 +103,36 @@ gradle :app:assembleDebug --no-daemon
 android/                       正式版（applicationId: com.evilflower.bilisave）
 └── app/src/main/
     ├── java/com/evilflower/bilisave/
-    │   ├── MainActivity.java      WebView + JS 桥（Native.* 方法）
+    │   ├── MainActivity.kt        Compose 入口、启动动画衔接、登录 / 分享 / 剪贴板回调
+    │   ├── BiliSaverApp.kt        Application：Coil 图片加载器（带 UA / Referer）
+    │   ├── AppState.kt            状态与业务编排（解析、任务、账号、我的内容、检查更新、弹层）
     │   ├── LoginActivity.java     一键登录：内嵌 B 站登录页并自动抓 Cookie
     │   ├── BiliApi.java           接口：view / pgc season / playurl / 清晰度 / 体积估算 / 弹幕 / 账号
     │   ├── Fetcher.java           多线程 Range 分段下载 + 分片拼接
     │   ├── Muxer.java             MediaExtractor + MediaMuxer 音视频合并
+    │   ├── Burner.java            弹幕合成：MediaCodec + EGL/GLES 绘制弹幕并重编码
     │   ├── AppLog.java            本地运行日志（脱敏）+ 导出最近一天日志 zip
     │   ├── UpdateChecker.java     检查新版本（GitHub Releases 优先，失败回退备用更新服务器）
     │   ├── UpdateProvider.java    应用内更新安装包的内容 URI 提供器
     │   ├── AvatarCache.java       账号头像本地缓存（离线 / CDN 不通仍可显示）
     │   ├── Hitokoto.java          一言接口（随机句子，失败由前端本地句库兜底）
     │   ├── SplashView.java        启动动画：白底矢量电视 + 箭头下滑穿屏
-    │   └── DownloadManager.java   任务队列、并发、进度、持久化、导出到系统下载目录
+    │   ├── DownloadManager.java   任务队列、并发、进度、持久化、导出到系统下载目录
+    │   ├── DownloadService.java   前台下载服务与通知
+    │   ├── data/Models.kt         JSON 解析与界面模型、格式化工具
+    │   └── ui/
+    │       ├── AppRoot.kt         根布局：玻璃背景、三页 AnimatedContent、底栏、弹层
+    │       ├── ParseScreen.kt     解析页（链接、结果、清晰度、编码 / 内容 / 弹幕、我的内容）
+    │       ├── TasksScreen.kt     下载页（筛选、任务卡、进度）
+    │       ├── SettingsScreen.kt  设置页（下载 / 账号 / 检查更新 / 关于）
+    │       ├── SecondaryScreens.kt 关于、我的内容、自定义下载
+    │       ├── Dialogs.kt         Toast、确认框、剪贴板询问、更新弹窗
+    │       ├── Components.kt      通用组件（卡片、按钮、开关、分段、步进器…）
+    │       ├── Changelog.kt       更新日志数据
+    │       ├── theme/             配色、字体、玻璃渐变背景、矢量图标
+    │       └── glass/             Backdrop 液态玻璃底栏（Glass.kt、LiquidDockAnimation.kt）
     ├── assets/
-    │   ├── index.html             全部 UI（单页应用，含浏览器预览 mock）
-    │   └── qrcode.min.js          二维码渲染库（qrcodejs, MIT）
+    │   └── gh-avatar.png          关于页占位头像
     └── res/                       图标与资源
 
 compose/                       实验分支（applicationId: com.evilflower.bilisave.cmp）
@@ -165,7 +167,7 @@ LICENSE                        MIT
 ## 开源协议
 
 - 本项目以 **MIT** 协议开源，全文见 [`LICENSE`](LICENSE)。
-- 内置 `qrcode.min.js` 来自 [qrcodejs](https://github.com/davidshimjs/qrcodejs)（MIT），仅用于本地渲染登录二维码。
+- 使用 Jetpack Compose / Material 3、AndroidX Core 与 Activity、Kotlin Coroutines、Coil 3（图片）、OkHttp、[Backdrop](https://github.com/Kyant0/AndroidLiquidGlass)（液态玻璃折射）等第三方库（均为 Apache-2.0），各遵循其原协议。
 - 第三方许可证声明见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
 - `compose/` 分支使用 AndroidX / Jetpack Compose、[Cloudy](https://github.com/skydoves/Cloudy)（Apache-2.0）等第三方库，各遵循其原协议。
 

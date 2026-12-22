@@ -24,7 +24,7 @@ from datetime import date
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 ANDROID = os.path.join(ROOT, "android")
-GRADLE = r"C:\AndroidDev\gradle\gradle\gradle-8.12\gradle-8.12\bin\gradle.bat"
+GRADLE = r"C:\AndroidDev\gradle\gradle\gradle-9.6.1\gradle-9.6.1\bin\gradle.bat"
 SDK = r"C:\android-sdk"
 
 
@@ -51,29 +51,35 @@ MANIFEST = "版本说明.md"
 
 
 def read_version():
-    p = os.path.join(ANDROID, "app", "build.gradle")
+    p = os.path.join(ANDROID, "app", "build.gradle.kts")
     s = open(p, encoding="utf-8").read()
-    vc = re.search(r"versionCode\s+(\d+)", s)
-    vn = re.search(r'versionName\s+"([^"]+)"', s)
+    vc = re.search(r"versionCode\s*=\s*(\d+)", s)
+    vn = re.search(r'versionName\s*=\s*"([^"]+)"', s)
     if not vc or not vn:
-        sys.exit("读不到 versionCode / versionName，检查 app/build.gradle")
+        sys.exit("读不到 versionCode / versionName，检查 app/build.gradle.kts")
     return vn.group(1), int(vc.group(1))
 
 
 def changelog_items(version):
-    """从 index.html 的 CHANGELOG 里抠出该版本的条目"""
-    p = os.path.join(ANDROID, "app", "src", "main", "assets", "index.html")
+    """从 ui/Changelog.kt 的 CHANGELOG 里抠出该版本的条目"""
+    p = os.path.join(ANDROID, "app", "src", "main", "java", "com", "evilflower", "bilisave", "ui", "Changelog.kt")
     s = open(p, encoding="utf-8").read()
-    m = re.search(r"\{\s*v:\s*'%s'.*?items:\s*\[(.*?)\]" % re.escape(version), s, re.S)
+    m = re.search(
+        r'ChangelogEntry\(\s*"%s"\s*,\s*"[^"]*"\s*,\s*listOf\((.*?)\)\s*,?\s*\)' % re.escape(version),
+        s, re.S)
     if not m:
         return []
-    return [x.strip().strip("'\"") for x in re.findall(r"'([^']+)'", m.group(1))]
+    return [x.replace('\\"', '"') for x in re.findall(r'"((?:[^"\\]|\\.)*)"', m.group(1))]
 
 
 def build():
     env = dict(os.environ)
     env["JAVA_HOME"] = JDK
     env["ANDROID_HOME"] = SDK
+    env["ANDROID_SDK_ROOT"] = SDK
+    kp = os.path.join(ANDROID, "keystore.properties")
+    if os.path.isfile(kp) and not env.get("BILI_SAVER_SIGNING_PROPERTIES"):
+        env["BILI_SAVER_SIGNING_PROPERTIES"] = kp
     print(">>> gradle assembleRelease …")
     r = subprocess.run(["cmd", "/c", GRADLE, ":app:assembleRelease", "--no-daemon"],
                        cwd=ANDROID, env=env, capture_output=True, text=True,

@@ -1,27 +1,19 @@
 # Third-party notices
 
-## qrcodejs
+bili-saver 使用以下第三方组件（均通过 Gradle 依赖引入，遵循各自许可证）：
 
-This project includes qrcodejs, available at https://github.com/davidshimjs/qrcodejs.
+| 组件 | 坐标 / 项目 | 许可证 |
+|---|---|---|
+| Jetpack Compose（UI / Foundation / Material 3 / Runtime / Animation） | `androidx.compose.*`，Compose BOM 2026.12.00 | Apache License 2.0 |
+| AndroidX Core KTX | `androidx.core:core-ktx` | Apache License 2.0 |
+| AndroidX Activity Compose | `androidx.activity:activity-compose` | Apache License 2.0 |
+| Kotlin Coroutines | `org.jetbrains.kotlinx:kotlinx-coroutines-android` | Apache License 2.0 |
+| Backdrop（Android Liquid Glass） | `io.github.kyant0:backdrop` 2.0.2，https://github.com/Kyant0/AndroidLiquidGlass | Apache License 2.0 |
+| Coil 3 | `io.coil-kt.coil3:coil-compose` / `coil-network-okhttp` | Apache License 2.0 |
+| OkHttp | `com.squareup.okhttp3`（经 Coil 网络层引入） | Apache License 2.0 |
 
-The MIT License (MIT)
+各库的完整许可证文本可在其项目仓库或 Maven 制品中查阅：
 
-Copyright (c) 2012 davidshimjs
+- Apache License 2.0: http://www.apache.org/licenses/LICENSE-2.0
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+`compose/` 实验分支另使用 Cloudy（Apache-2.0，https://github.com/skydoves/Cloudy）。
