@@ -4,7 +4,7 @@
 液态玻璃底栏使用 [Backdrop](https://github.com/Kyant0/AndroidLiquidGlass) 真折射采样；
 音视频用系统 `MediaExtractor` + `MediaMuxer` 无损合并，不依赖 ffmpeg。
 
-当前版本 **1.5.3**（versionCode 106）
+当前版本 **1.5.4**（versionCode 108）
 
 > 非官方第三方工具，与哔哩哔哩（Bilibili）官方无任何关联。
 > 请遵守平台用户协议与当地法律法规，不要传播未经授权的下载内容；视频版权归原作者与平台所有。
