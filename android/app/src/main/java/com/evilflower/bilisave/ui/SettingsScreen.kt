@@ -163,7 +163,7 @@ fun SettingsScreen(state: AppState, modifier: Modifier = Modifier) {
                         state.resetUpdateStatusText()
                     })
                 }
-                Column(Modifier.padding(start = 14.dp).alphaIf(!c.updNoAuto)) {
+                Column(Modifier.padding(start = 14.dp).alphaIf(c.updNoAuto)) {
                     SettingRow(
                         "仅不再接收小版本更新",
                         "仅跳过小版本号（末位）增加更新；中版本 / 大版本更新照常提示",
@@ -247,8 +247,9 @@ fun SettingsScreen(state: AppState, modifier: Modifier = Modifier) {
     }
 }
 
-private fun Modifier.alphaIf(cond: Boolean): Modifier {
-    return if (cond) this else this.then(Modifier.alpha(0.42f))
+/** 功能启用时正常显示，未启用时置灰（0.42 透明度） */
+private fun Modifier.alphaIf(enabled: Boolean): Modifier {
+    return if (enabled) this else this.then(Modifier.alpha(0.42f))
 }
 
 /** 自绘应用图标：粉色渐变圆角方块 + 白色下载箭头（与关于页大图标 / 启动图一致）。 */

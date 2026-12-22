@@ -49,8 +49,8 @@ android {
         applicationId = "com.evilflower.bilisave"
         minSdk = 24
         targetSdk = 34
-        versionCode = 106
-        versionName = "1.5.3"
+        versionCode = 108
+        versionName = "1.5.4"
         vectorDrawables { useSupportLibrary = true }
     }
 

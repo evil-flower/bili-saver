@@ -5,6 +5,11 @@ data class ChangelogEntry(val v: String, val d: String, val items: List<String>)
 /** 更新日志：新版本往下加一条，v 必须和 build.gradle.kts 的 versionName 一致。 */
 val CHANGELOG: List<ChangelogEntry> = listOf(
     ChangelogEntry(
+        "1.5.4", "2026-12-22", listOf(
+            "修复：设置「检查更新」开启「不再自动检查更新」后「仅不再接收小版本更新」被错误置灰、无法开启"
+        )
+    ),
+    ChangelogEntry(
         "1.5.3", "2026-12-22", listOf(
             "新增：界面改用 Kotlin + Jetpack Compose 重写，替换原有的 WebView 界面",
             "新增：液态玻璃底栏改用 Backdrop 真折射采样",
