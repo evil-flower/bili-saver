@@ -5,6 +5,14 @@ data class ChangelogEntry(val v: String, val d: String, val items: List<String>)
 /** 更新日志：新版本往下加一条，v 必须和 build.gradle.kts 的 versionName 一致。 */
 val CHANGELOG: List<ChangelogEntry> = listOf(
     ChangelogEntry(
+        "1.5.5", "2026-12-29", listOf(
+            "修复：恢复设置页「扫码登录」入口，未登录时与「一键登录」并排显示",
+            "优化：液态玻璃底栏选中滑块折射底栏图标，拖动时旧选中图标恢复普通色",
+            "优化：补全弹窗、选择器、卡片进场与按钮按压、开关滑块动画",
+            "修复：设置齿轮图标补回中心圆"
+        )
+    ),
+    ChangelogEntry(
         "1.5.4", "2026-12-22", listOf(
             "修复：设置「检查更新」开启「不再自动检查更新」后「仅不再接收小版本更新」被错误置灰、无法开启"
         )

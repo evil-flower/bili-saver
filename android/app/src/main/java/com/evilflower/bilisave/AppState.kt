@@ -180,6 +180,7 @@ class AppState(val activity: MainActivity) {
     }
 
     fun handleBack() {
+        if (qrVisible) { closeQrLogin(); return }
         if (clipAsk != null) { clipAsk = null; return }
         if (updDialog != null) { dismissUpdateDialog(); return }
         if (picker != null) { picker = null; return }
@@ -566,6 +567,117 @@ class AppState(val activity: MainActivity) {
 
     // ---------------- 账号 ----------------
     fun openLogin() = activity.launchLogin()
+
+    // 扫码登录：只显示二维码，轮询扫码状态；确认后写入 Cookie 并校验账号
+    var qrVisible by mutableStateOf(false)
+        private set
+    var qrUrl by mutableStateOf("")
+        private set
+    var qrStatus by mutableStateOf("")
+        private set
+    var qrOk by mutableStateOf(false)
+        private set
+    var qrFailed by mutableStateOf(false)
+        private set
+    private var qrJob: Job? = null
+
+    fun openQrLogin() {
+        qrVisible = true
+        startQrLogin()
+    }
+
+    fun closeQrLogin() {
+        qrJob?.cancel()
+        qrJob = null
+        qrVisible = false
+        qrUrl = ""
+        qrStatus = ""
+        qrOk = false
+        qrFailed = false
+    }
+
+    fun startQrLogin() {
+        qrJob?.cancel()
+        qrUrl = ""
+        qrOk = false
+        qrFailed = false
+        qrStatus = "正在获取二维码…"
+        qrJob = scope.launch {
+            val gen = withContext(Dispatchers.IO) {
+                try { BiliApi.qrGenerate() } catch (e: Exception) {
+                    JSONObject().put("ok", false).put("msg", e.message ?: "二维码获取失败")
+                }
+            }
+            if (!gen.optBoolean("ok", false)) {
+                qrFailed = true
+                qrStatus = gen.optString("msg").ifEmpty { "二维码获取失败" }
+                return@launch
+            }
+            val key = gen.optString("key")
+            qrUrl = gen.optString("url")
+            qrStatus = "请用 B 站 App 扫码"
+            while (isActive) {
+                delay(2000)
+                val r = withContext(Dispatchers.IO) {
+                    try { BiliApi.qrPoll(key) } catch (e: Exception) {
+                        JSONObject().put("ok", false).put("code", -1).put("msg", e.message ?: "网络错误")
+                    }
+                }
+                if (!r.optBoolean("ok", true)) {
+                    qrFailed = true
+                    qrStatus = r.optString("msg").ifEmpty { "二维码状态查询失败，点下面刷新" }
+                    return@launch
+                }
+                when (r.optInt("code", -1)) {
+                    86101 -> qrStatus = "请用 B 站 App 扫码"
+                    86090 -> qrStatus = "已扫码，请在手机上确认登录"
+                    86038 -> {
+                        qrFailed = true
+                        qrStatus = "二维码已失效，点下面刷新"
+                        return@launch
+                    }
+                    0 -> {
+                        qrStatus = "登录成功，正在校验账号…"
+                        val cookie = r.optString("cookie")
+                        val nav = withContext(Dispatchers.IO) {
+                            val n = try {
+                                BiliApi.cookie = cookie
+                                BiliApi.nav()
+                            } catch (e: Exception) { JSONObject() }
+                            if (n.optBoolean("isLogin", false)) {
+                                val f = n.optString("face")
+                                val u = n.optString("uname")
+                                dm.saveCookie(cookie, u, f)
+                                if (f.isNotEmpty()) {
+                                    try { AvatarCache.cache(activity, f) } catch (e: Exception) {}
+                                }
+                            }
+                            n
+                        }
+                        if (nav.optBoolean("isLogin", false)) {
+                            reloadConfig()
+                            resetSizeProbe()
+                            qrOk = true
+                            qrStatus = "已登录" + (if (uname.isNotEmpty()) "：" + uname else "")
+                            delay(700)
+                            if (qrVisible) closeQrLogin()
+                            toast("登录成功")
+                        } else {
+                            qrFailed = true
+                            qrStatus = "登录校验失败，请重试"
+                        }
+                        return@launch
+                    }
+                    else -> {
+                        val m = r.optString("msg")
+                        qrFailed = true
+                        qrStatus = m.ifEmpty { "二维码状态异常，点下面刷新" }
+                        return@launch
+                    }
+                }
+            }
+        }
+    }
 
     fun onLoginDone() {
         reloadConfig()

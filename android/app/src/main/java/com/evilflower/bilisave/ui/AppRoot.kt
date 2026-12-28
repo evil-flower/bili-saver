@@ -1,11 +1,15 @@
 package com.evilflower.bilisave.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -56,38 +60,48 @@ fun AppRoot(state: AppState, onReady: () -> Unit = {}) {
     )
     Box(Modifier.fillMaxSize().biliPageBackground(p)) {
         // 1) 被玻璃采样的页面层
+        // 与 BiliNext AppRoot 相同：采样层内部再铺一次不透明背景。
+        // 底栏选中块的 drawBackdrop 采样的是「页面层 + 强调色图标副本」，页面层不透明才能把
+        // 正下方的可见图标整块盖住，不会再出现底下黑图标 + 上面折射图标叠出的重影。
         Box(Modifier.fillMaxSize().glassSource(backdrop)) {
-            AnimatedContent(
-                targetState = state.tab,
-                transitionSpec = {
-                    // 与 BiliNext AppRoot.kt 的 AnimatedContent 完全一致：
-                    // 入页 slideInHorizontally(tween(330)) { it } + fadeIn(tween(140))
-                    // 出页 slideOutHorizontally(tween(280)) { -it / 12 } + fadeOut(tween(150))
-                    val fwd = (TAB_INDEX[targetState] ?: 0) >= (TAB_INDEX[initialState] ?: 0)
-                    if (fwd) {
-                        (slideInHorizontally(tween(330)) { it } + fadeIn(tween(140))) togetherWith
-                            (slideOutHorizontally(tween(280)) { -it / 12 } + fadeOut(tween(150)))
-                    } else {
-                        (slideInHorizontally(tween(330)) { -it } + fadeIn(tween(140))) togetherWith
-                            (slideOutHorizontally(tween(280)) { it / 12 } + fadeOut(tween(150)))
+            Box(Modifier.fillMaxSize().biliPageBackground(p)) {
+                AnimatedContent(
+                    targetState = state.tab,
+                    transitionSpec = {
+                        // 与 BiliNext AppRoot.kt 的 AnimatedContent 完全一致：
+                        // 入页 slideInHorizontally(tween(330)) { it } + fadeIn(tween(140))
+                        // 出页 slideOutHorizontally(tween(280)) { -it / 12 } + fadeOut(tween(150))
+                        val fwd = (TAB_INDEX[targetState] ?: 0) >= (TAB_INDEX[initialState] ?: 0)
+                        if (fwd) {
+                            (slideInHorizontally(tween(330)) { it } + fadeIn(tween(140))) togetherWith
+                                (slideOutHorizontally(tween(280)) { -it / 12 } + fadeOut(tween(150)))
+                        } else {
+                            (slideInHorizontally(tween(330)) { -it } + fadeIn(tween(140))) togetherWith
+                                (slideOutHorizontally(tween(280)) { it / 12 } + fadeOut(tween(150)))
+                        }
+                    },
+                    label = "tabNavigation",
+                    modifier = Modifier.fillMaxSize(),
+                ) { tab ->
+                    when (tab) {
+                        "parse" -> ParseScreen(state)
+                        "tasks" -> TasksScreen(state)
+                        else -> SettingsScreen(state)
                     }
-                },
-                label = "tabNavigation",
-                modifier = Modifier.fillMaxSize(),
-            ) { tab ->
-                when (tab) {
-                    "parse" -> ParseScreen(state)
-                    "tasks" -> TasksScreen(state)
-                    else -> SettingsScreen(state)
                 }
             }
         }
 
         // 2) 顶栏（玻璃）
         GlassTopBar(state, backdrop, Modifier.align(Alignment.TopCenter))
-        // 3) 解析页底部操作条
-        if (state.tab == "parse" && state.parsed != null) {
-            ParseActionBar(state, backdrop, Modifier.align(Alignment.BottomCenter))
+        // 3) 解析页底部操作条：从底栏方向弹起 / 收回
+        AnimatedVisibility(
+            visible = state.tab == "parse" && state.parsed != null,
+            enter = slideInVertically(spring(dampingRatio = 0.74f, stiffness = 420f)) { it } + fadeIn(tween(200)),
+            exit = slideOutVertically(tween(220)) { it } + fadeOut(tween(160)),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            ParseActionBar(state, backdrop)
         }
         // 4) 底部液态玻璃导航（Backdrop 真折射透镜）
         GlassDock(
@@ -128,6 +142,7 @@ fun AppRoot(state: AppState, onReady: () -> Unit = {}) {
         state.confirm?.let { data -> ConfirmDialog(state, data) }
         state.updDialog?.let { info -> UpdateDialog(state, info) }
         state.clipAsk?.let { link -> ClipboardDialog(state, link) }
+        if (state.qrVisible) QrLoginDialog(state)
     }
 }
 

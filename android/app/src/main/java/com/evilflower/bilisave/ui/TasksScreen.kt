@@ -118,10 +118,12 @@ fun TasksScreen(state: AppState, modifier: Modifier = Modifier) {
                     }
                 }
                 items(groups, key = { it.key }) { g ->
-                    if (g.tasks.size >= 2 && g.key.startsWith("bv:")) {
-                        GroupTaskCard(state, g)
-                    } else {
-                        BiliCard(padding = 14.dp) { TaskCore(state, g.tasks[0], null) }
+                    FadeUp(0) {
+                        if (g.tasks.size >= 2 && g.key.startsWith("bv:")) {
+                            GroupTaskCard(state, g)
+                        } else {
+                            BiliCard(padding = 14.dp) { TaskCore(state, g.tasks[0], null) }
+                        }
                     }
                 }
             }

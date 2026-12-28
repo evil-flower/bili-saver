@@ -1,5 +1,13 @@
 package com.evilflower.bilisave.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -14,10 +22,15 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -70,9 +83,9 @@ fun ParseScreen(state: AppState, modifier: Modifier = Modifier) {
             }
         }
         state.parsed?.let { r ->
-            item { ResultInfoCard(r) }
-            item { QualityCard(state) }
-            item { OptionsCard(state) }
+            item { FadeUp(0) { ResultInfoCard(r) } }
+            item { FadeUp(1) { QualityCard(state) } }
+            item { FadeUp(2) { OptionsCard(state) } }
             itemsIndexedGroups(state, r)
         }
         item { AccountCard(state) }
@@ -143,8 +156,21 @@ private fun QualityCard(state: AppState) {
                 val sz = state.sizeLabel(item.qn)
                 val rec = state.sizes[item.qn]
                 val bad = rec != null && !rec.loading && !rec.ok
+                val chipScale = remember { Animatable(1f) }
+                var prevOn by remember { mutableStateOf(false) }
+                LaunchedEffect(on) {
+                    if (on && !prevOn) {
+                        chipScale.snapTo(0.9f)
+                        chipScale.animateTo(1f, spring(dampingRatio = 0.42f, stiffness = 520f))
+                    }
+                    prevOn = on
+                }
                 Column(
                     Modifier
+                        .graphicsLayer {
+                            scaleX = chipScale.value
+                            scaleY = chipScale.value
+                        }
                         .clip(RoundedCornerShape(12.dp))
                         .background(if (on) p.accent.copy(alpha = 0.12f) else p.surfaceSunken)
                         .border(1.dp, if (on) p.accent else Color.Transparent, RoundedCornerShape(12.dp))
@@ -285,6 +311,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedGroups(st
             val p = LocalBiliPalette.current
             val keys = g.items.map { it.key }
             val allOn = keys.isNotEmpty() && keys.all { it in state.selKeys }
+            FadeUp(3 + gi) {
             BiliCard(padding = 14.dp) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 4.dp)) {
                     Text(g.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = p.textPrimary, modifier = Modifier.weight(1f))
@@ -294,6 +321,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedGroups(st
                     if (ii > 0) DividerLine(Modifier.padding(vertical = 2.dp))
                     ResultItemRow(state, it)
                 }
+            }
             }
         }
     }
@@ -398,21 +426,31 @@ private fun QuoteCard(state: AppState) {
     val p = LocalBiliPalette.current
     val q = state.quote
     BiliCard(modifier = Modifier.tap { state.nextQuote() }, padding = 15.dp) {
-        Row(verticalAlignment = Alignment.Top) {
-            Text(q.text, fontSize = 13.sp, lineHeight = 20.sp, color = p.textPrimary, modifier = Modifier.weight(1f))
-            Spacer(Modifier.width(8.dp))
-            Box(
-                Modifier.clip(RoundedCornerShape(6.dp)).background(p.accent.copy(alpha = 0.12f)).padding(horizontal = 6.dp, vertical = 2.dp),
-            ) {
-                Text(q.tag, fontSize = 10.sp, color = p.accent, fontWeight = FontWeight.Medium)
-            }
-        }
-        Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("—— ${q.from}", fontSize = 11.5.sp, color = p.textTertiary, modifier = Modifier.weight(1f))
-            if (state.quoteBusy) {
-                CircularProgressIndicator(color = p.accent, strokeWidth = 1.8.dp, modifier = Modifier.size(14.dp))
-            } else {
-                Text("换一句", fontSize = 11.5.sp, color = p.accent, fontWeight = FontWeight.SemiBold)
+        AnimatedContent(
+            targetState = q,
+            transitionSpec = {
+                (fadeIn(tween(260)) + slideInVertically(tween(300)) { it / 7 }) togetherWith fadeOut(tween(140))
+            },
+            label = "quote",
+        ) { item ->
+            Column {
+                Row(verticalAlignment = Alignment.Top) {
+                    Text(item.text, fontSize = 13.sp, lineHeight = 20.sp, color = p.textPrimary, modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        Modifier.clip(RoundedCornerShape(6.dp)).background(p.accent.copy(alpha = 0.12f)).padding(horizontal = 6.dp, vertical = 2.dp),
+                    ) {
+                        Text(item.tag, fontSize = 10.sp, color = p.accent, fontWeight = FontWeight.Medium)
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("—— ${item.from}", fontSize = 11.5.sp, color = p.textTertiary, modifier = Modifier.weight(1f))
+                    if (state.quoteBusy) {
+                        CircularProgressIndicator(color = p.accent, strokeWidth = 1.8.dp, modifier = Modifier.size(14.dp))
+                    } else {
+                        Text("换一句", fontSize = 11.5.sp, color = p.accent, fontWeight = FontWeight.SemiBold)
+                    }
+                }
             }
         }
     }

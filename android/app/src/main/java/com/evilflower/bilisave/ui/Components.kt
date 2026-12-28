@@ -2,13 +2,21 @@ package com.evilflower.bilisave.ui
 
 import android.graphics.BitmapFactory
 import android.util.Base64
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -19,8 +27,11 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,6 +41,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -38,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -53,6 +66,40 @@ fun Modifier.tap(onClick: () -> Unit): Modifier = tap(true, onClick)
 fun Modifier.tap(enabled: Boolean, onClick: () -> Unit): Modifier {
     val src = remember { MutableInteractionSource() }
     return this.clickable(interactionSource = src, indication = null, enabled = enabled, onClick = onClick)
+}
+
+/** 按压回弹：按下时缩到 pressedScale，松手弹簧回弹（对应旧版按钮 / 步进器 / 返回的按压缩放）。 */
+@Composable
+fun pressModifier(
+    enabled: Boolean = true,
+    pressedScale: Float = 0.96f,
+    onClick: () -> Unit,
+): Modifier {
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    val sc by animateFloatAsState(
+        targetValue = if (pressed && enabled) pressedScale else 1f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 700f),
+        label = "pressScale",
+    )
+    return Modifier
+        .graphicsLayer { scaleX = sc; scaleY = sc }
+        .clickable(interactionSource = src, indication = null, enabled = enabled, onClick = onClick)
+}
+
+/** 列表卡片入场：淡入 + 上移 12dp，按 index 最多错开 6 档 × 45ms（对应旧版 fadeUp 阶梯入场）。 */
+@Composable
+fun FadeUp(index: Int = 0, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val delay = index.coerceIn(0, 6) * 45
+    AnimatedVisibility(
+        visible = shown,
+        enter = fadeIn(tween(320, delayMillis = delay)) +
+            slideInVertically(tween(320, delayMillis = delay)) { it / 9 },
+        exit = fadeOut(tween(120)),
+        modifier = modifier,
+    ) { content() }
 }
 
 /** 白色大圆角卡片（BiliNext 风格的柔和投影 + 18~22dp 圆角）。 */
@@ -116,7 +163,7 @@ fun PrimaryButton(
             .height(height)
             .clip(shape)
             .background(brush)
-            .tap(enabled && !loading, onClick)
+            .then(pressModifier(enabled && !loading, onClick = onClick))
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -152,7 +199,7 @@ fun SoftButton(
         modifier
             .clip(shape)
             .background(bg.copy(alpha = if (enabled) 1f else 0.6f))
-            .tap(enabled, onClick)
+            .then(pressModifier(enabled, onClick = onClick))
             .padding(horizontal = if (small) 12.dp else 16.dp, vertical = if (small) 8.dp else 12.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -172,7 +219,7 @@ fun GhostButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier
     Box(
         modifier
             .clip(RoundedCornerShape(10.dp))
-            .tap(onClick)
+            .then(pressModifier(onClick = onClick))
             .padding(horizontal = 8.dp, vertical = 5.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -183,18 +230,39 @@ fun GhostButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier
 @Composable
 fun BiliSwitch(checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val p = LocalBiliPalette.current
-    val x by animateDpAsState(if (checked) 19.dp else 2.dp, tween(180), label = "sw")
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    val x by animateDpAsState(
+        if (checked) 19.dp else 2.dp,
+        spring(dampingRatio = 0.72f, stiffness = 620f),
+        label = "sw",
+    )
+    val bg by androidx.compose.animation.animateColorAsState(
+        targetValue = if (checked) p.accent else Color(0xFFD9DADF).copy(alpha = if (enabled) 1f else 0.55f),
+        animationSpec = tween(180),
+        label = "swBg",
+    )
+    val stretch by animateFloatAsState(
+        targetValue = if (pressed && enabled) 1.22f else 1f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 700f),
+        label = "swStretch",
+    )
     Box(
         modifier
             .size(46.dp, 28.dp)
             .clip(CircleShape)
-            .background(if (checked) p.accent else Color(0xFFD9DADF).copy(alpha = if (enabled) 1f else 0.55f))
-            .tap(enabled) { onChange(!checked) },
+            .background(bg)
+            .clickable(interactionSource = src, indication = null, enabled = enabled) { onChange(!checked) },
     ) {
         Box(
             Modifier
                 .align(Alignment.CenterStart)
                 .offset(x = x)
+                .graphicsLayer {
+                    // 按压时滑块横向拉伸、纵向略压扁（对应旧版开关按压拉伸）
+                    scaleX = stretch
+                    scaleY = if (pressed && enabled) 0.92f else 1f
+                }
                 .size(24.dp)
                 .shadow(2.dp, CircleShape)
                 .clip(CircleShape)
@@ -301,7 +369,7 @@ private fun StepBtn(label: String, enabled: Boolean, onClick: () -> Unit) {
             .size(30.dp)
             .clip(RoundedCornerShape(9.dp))
             .background(p.surfaceSunken)
-            .tap(enabled, onClick),
+            .then(pressModifier(enabled, 0.9f, onClick)),
         contentAlignment = Alignment.Center,
     ) {
         Text(label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = if (enabled) p.textPrimary else p.textTertiary)
@@ -372,11 +440,30 @@ fun SettingRow(
 @Composable
 fun CheckCircle(on: Boolean, onToggle: (() -> Unit)? = null) {
     val p = LocalBiliPalette.current
+    val scale = remember { Animatable(1f) }
+    var prev by remember { mutableStateOf(on) }
+    LaunchedEffect(on) {
+        if (on && !prev) {
+            scale.snapTo(0.74f)
+            scale.animateTo(1f, spring(dampingRatio = 0.42f, stiffness = 520f))
+        } else if (!on && prev) {
+            scale.snapTo(0.9f)
+            scale.animateTo(1f, spring(dampingRatio = 0.7f, stiffness = 600f))
+        }
+        prev = on
+    }
+    val bg by androidx.compose.animation.animateColorAsState(
+        targetValue = if (on) p.accent else Color.Transparent, animationSpec = tween(150), label = "cbBg",
+    )
     Box(
         Modifier
             .size(22.dp)
+            .graphicsLayer {
+                scaleX = scale.value
+                scaleY = scale.value
+            }
             .clip(CircleShape)
-            .background(if (on) p.accent else Color.Transparent)
+            .background(bg)
             .border(1.6.dp, if (on) p.accent else Color(0xFFC9CBD2), CircleShape)
             .then(if (onToggle != null) Modifier.tap(onToggle) else Modifier),
         contentAlignment = Alignment.Center,
@@ -465,6 +552,8 @@ fun CoverImage(url: String, modifier: Modifier = Modifier, radius: Dp = 10.dp) {
 /** 通用对话框容器：暗色遮罩 + 居中白色圆角卡片。 */
 @Composable
 fun CenterDialog(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val v = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { v.animateTo(1f, spring(dampingRatio = 0.66f, stiffness = 380f)) }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
@@ -472,6 +561,7 @@ fun CenterDialog(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> U
         Box(
             Modifier
                 .fillMaxSize()
+                .graphicsLayer { alpha = v.value.coerceIn(0f, 1f) }
                 .background(Color(0x66000000))
                 .tap { onDismiss() }
                 .padding(horizontal = 22.dp),
@@ -483,6 +573,12 @@ fun CenterDialog(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> U
                 Modifier
                     .fillMaxWidth()
                     .widthIn(max = 380.dp)
+                    .graphicsLayer {
+                        val t = v.value
+                        scaleX = lerp(0.88f, 1f, t)
+                        scaleY = lerp(0.88f, 1f, t)
+                        translationY = lerp(36f, 0f, t)
+                    }
                     .shadow(18.dp, RoundedCornerShape(26.dp))
                     .clip(RoundedCornerShape(26.dp))
                     .background(Color.White)
@@ -499,6 +595,8 @@ fun CenterDialog(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> U
 fun PickerDialog(data: PickerData, onDismiss: () -> Unit) {
     val p = LocalBiliPalette.current
     val scroll = rememberScrollState()
+    val v = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { v.animateTo(1f, spring(dampingRatio = 0.84f, stiffness = 380f)) }
     val selIdx = data.options.indexOfFirst { it.value == data.selected }
     val rowPx = with(androidx.compose.ui.platform.LocalDensity.current) { 48.dp.toPx() }
     androidx.compose.runtime.LaunchedEffect(data, scroll.maxValue) {
@@ -513,6 +611,7 @@ fun PickerDialog(data: PickerData, onDismiss: () -> Unit) {
         Box(
             Modifier
                 .fillMaxSize()
+                .graphicsLayer { alpha = v.value.coerceIn(0f, 1f) }
                 .background(Color(0x4D000000))
                 .tap { onDismiss() },
             contentAlignment = Alignment.BottomCenter,
@@ -522,6 +621,9 @@ fun PickerDialog(data: PickerData, onDismiss: () -> Unit) {
             Column(
                 Modifier
                     .fillMaxWidth()
+                    .graphicsLayer {
+                        translationY = (1f - v.value).coerceAtLeast(0f) * size.height
+                    }
                     .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
                     .background(Color.White)
                     .clickable(interactionSource = src, indication = null, onClick = noop)

@@ -112,9 +112,13 @@ fun SettingsScreen(state: AppState, modifier: Modifier = Modifier) {
             BiliCard {
                 CardTitle("账号", if (state.isLogin) "已登录" else "未登录")
                 if (!state.isLogin) {
-                    PrimaryButton("登录 B 站账号", onClick = { state.openLogin() }, modifier = Modifier.fillMaxWidth(), height = 48.dp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        PrimaryButton("一键登录", onClick = { state.openLogin() }, modifier = Modifier.weight(1f), height = 48.dp)
+                        SoftButton("扫码登录", onClick = { state.openQrLogin() }, modifier = Modifier.weight(1f), small = false)
+                    }
                     Text(
-                        "打开 B 站官方登录页（手机号 / 短信 / 密码），登录完成后自动回填 Cookie 并校验账号信息。",
+                        "一键登录：打开 B 站官方登录页（手机号 / 短信 / 密码），登录完自动回填。\n" +
+                            "扫码登录：只显示二维码，用 B 站 App 扫，扫完自动登录。",
                         fontSize = 11.5.sp, lineHeight = 17.sp, color = p.textTertiary, modifier = Modifier.padding(top = 10.dp),
                     )
                 } else {

@@ -201,9 +201,9 @@ private fun BackdropLiquidDock(
     val selectedLatest = rememberUpdatedState(selectedId)
     val tabScaleProvider: () -> Float = remember(anim) { { lerp(1f, 1.2f, anim.pressProgress) } }
     val oneScaleProvider: () -> Float = remember { { 1f } }
-
-    // 可见底栏的「当前选中」着色跟随透镜去向（按下/拖动到哪一格，哪一格亮起；旧选中立即熄灭）
-    val visualIndex by remember(anim) {
+    // 可见图标的强调色跟着滑块走（按下/拖到哪一格就亮哪一格，松开前的旧选中格立刻恢复普通色），
+    // 不再以 selectedId 为准，否则按住滑块拖到别处时会出现「旧选中 + 滑块内」两个红图标同时亮着。
+    val visualIndex by remember(anim, count) {
         derivedStateOf { anim.targetValue.roundToInt().coerceIn(0, count - 1) }
     }
 
@@ -290,11 +290,32 @@ private fun BackdropLiquidDock(
                         }
                     },
             )
+            Row(
+                Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // 与 BiliNext 一致：三格图标文字全部照画，不做任何隐藏。
+                // 选中块（透镜）采样的是「带不透明背景的页面层 + 强调色副本」，本身不透明，
+                // 会把正下方的可见图标整块盖住，因此不需要再隐藏被盖住的格子。
+                // 强调色跟随滑块当前指向的格子（visualIndex），旧选中格离手即恢复普通色。
+                tabs.forEachIndexed { index, tab ->
+                    val selected = index == visualIndex
+                    val tint by animateColorAsState(
+                        targetValue = when {
+                            selected -> palette.accent
+                            dark -> Color(0xFFE4E5EE).copy(alpha = 0.92f)
+                            else -> Color(0xFF2B2B35)
+                        },
+                        animationSpec = spring(dampingRatio = 1f, stiffness = 700f),
+                        label = "dockTint",
+                    )
+                    DockIconLabel(tab, tint, oneScaleProvider, emphasized = selected, modifier = Modifier.weight(1f))
+                }
+            }
         }
 
-        // 2) 隐藏副本：把同一玻璃胶囊（不含图标文字）渲染进 tabsBackdrop，供水滴透镜采样。
-        //    图标只在 3.5) 可见行绘制一次，避免透镜内染色副本与底下真实图标叠出重影。
-        Box(
+        // 2) 隐藏副本：把同一胶囊 + 主题色图标文字渲染进 tabsBackdrop，供水滴透镜采样
+        Row(
             Modifier
                 .clearAndSetSemantics {}
                 .alpha(0f)
@@ -325,7 +346,12 @@ private fun BackdropLiquidDock(
                 .height(56.dp)
                 .fillMaxWidth()
                 .padding(horizontal = 4.dp),
-        )
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            tabs.forEach { tab ->
+                DockIconLabel(tab, palette.accent, tabScaleProvider, emphasized = true, modifier = Modifier.weight(1f))
+            }
+        }
 
         // 3) 选中块：透镜 + 水滴形变（数值全部在 layout/draw 阶段读取，动画期间零重组）
         if (tabWidthPx > 0f) {
@@ -376,31 +402,6 @@ private fun BackdropLiquidDock(
                     .height(56.dp)
                     .width(tabWidthDp)
             )
-        }
-
-        // 3.5) 可见图标文字：画在选中块之上，只渲染一次（不再与透镜采样副本叠加）
-        Row(
-            Modifier.fillMaxSize().padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            tabs.forEachIndexed { index, tab ->
-                val active = index == visualIndex
-                val tint by animateColorAsState(
-                    targetValue = when {
-                        active -> palette.accent
-                        dark -> Color(0xFFE4E5EE).copy(alpha = 0.92f)
-                        else -> Color(0xFF2B2B35)
-                    },
-                    animationSpec = spring(dampingRatio = 1f, stiffness = 700f),
-                    label = "dockTint",
-                )
-                DockIconLabel(
-                    tab, tint,
-                    if (active) tabScaleProvider else oneScaleProvider,
-                    emphasized = active,
-                    modifier = Modifier.weight(1f),
-                )
-            }
         }
 
         // 4) 手势层：按下即蓄力并把选中块吸附到手指所在格；左右拖动按位移换算目标格；松手按最近格落位。

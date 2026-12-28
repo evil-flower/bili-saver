@@ -4,6 +4,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -11,12 +13,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.evilflower.bilisave.AppState
@@ -25,6 +30,10 @@ import com.evilflower.bilisave.data.UpdateInfo
 import com.evilflower.bilisave.data.size
 import com.evilflower.bilisave.data.verLabel
 import com.evilflower.bilisave.ui.theme.LocalBiliPalette
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 
 @Composable
 fun ToastHost(state: AppState) {
@@ -159,4 +168,75 @@ fun UpdateDialog(state: AppState, info: UpdateInfo) {
                 modifier = Modifier.then(if (dl) Modifier.alpha(0.4f) else Modifier))
         }
     }
+}
+
+@Composable
+fun QrLoginDialog(state: AppState) {
+    val p = LocalBiliPalette.current
+    val url = state.qrUrl
+    val bmp = remember(url) {
+        if (url.isEmpty()) null else try { makeQrBitmap(url, 640) } catch (e: Exception) { null }
+    }
+    CenterDialog(onDismiss = { state.closeQrLogin() }) {
+        Text(
+            "扫码登录", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = p.textPrimary,
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+        )
+        Box(Modifier.fillMaxWidth().padding(top = 14.dp), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.size(208.dp).clip(RoundedCornerShape(16.dp)).background(p.surfaceSunken),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (bmp != null) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(), contentDescription = "登录二维码",
+                        modifier = Modifier.size(200.dp),
+                    )
+                } else {
+                    Text(
+                        if (state.qrFailed) "获取失败" else "正在获取二维码…",
+                        fontSize = 12.5.sp, color = p.textTertiary,
+                    )
+                }
+            }
+        }
+        Text(
+            state.qrStatus,
+            fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold,
+            color = when {
+                state.qrOk -> p.success
+                state.qrFailed -> p.danger
+                else -> p.textPrimary
+            },
+            modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            "用 B 站 App 扫一扫，扫完在手机上点「确认登录」",
+            fontSize = 11.5.sp, lineHeight = 17.sp, color = p.textTertiary,
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            textAlign = TextAlign.Center,
+        )
+        Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SoftButton("刷新二维码", onClick = { state.startQrLogin() }, modifier = Modifier.weight(1f), small = false)
+            SoftButton("关闭", onClick = { state.closeQrLogin() }, modifier = Modifier.weight(1f), small = false)
+        }
+    }
+}
+
+private fun makeQrBitmap(text: String, size: Int): Bitmap {
+    val hints = mapOf(
+        EncodeHintType.CHARACTER_SET to "UTF-8",
+        EncodeHintType.MARGIN to 1,
+        EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M,
+    )
+    val m = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, hints)
+    val w = m.width
+    val h = m.height
+    val px = IntArray(w * h)
+    for (y in 0 until h) {
+        val off = y * w
+        for (x in 0 until w) px[off + x] = if (m[x, y]) 0xFF18191C.toInt() else 0xFFFFFFFF.toInt()
+    }
+    return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { setPixels(px, 0, w, 0, 0, w, h) }
 }

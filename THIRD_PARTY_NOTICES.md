@@ -11,6 +11,7 @@ bili-saver 使用以下第三方组件（均通过 Gradle 依赖引入，遵循�
 | Backdrop（Android Liquid Glass） | `io.github.kyant0:backdrop` 2.0.2，https://github.com/Kyant0/AndroidLiquidGlass | Apache License 2.0 |
 | Coil 3 | `io.coil-kt.coil3:coil-compose` / `coil-network-okhttp` | Apache License 2.0 |
 | OkHttp | `com.squareup.okhttp3`（经 Coil 网络层引入） | Apache License 2.0 |
+| ZXing core | `com.google.zxing:core` 3.5.3（本地渲染登录二维码） | Apache License 2.0 |
 
 各库的完整许可证文本可在其项目仓库或 Maven 制品中查阅：
 

@@ -49,8 +49,8 @@ android {
         applicationId = "com.evilflower.bilisave"
         minSdk = 24
         targetSdk = 34
-        versionCode = 108
-        versionName = "1.5.4"
+        versionCode = 120
+        versionName = "1.5.5"
         vectorDrawables { useSupportLibrary = true }
     }
 
@@ -106,4 +106,5 @@ dependencies {
     implementation("io.github.kyant0:backdrop:2.0.2")
     implementation("io.coil-kt.coil3:coil-compose:3.7.0")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.7.0")
+    implementation("com.google.zxing:core:3.5.3")
 }
