@@ -47,6 +47,18 @@ class MainActivity : ComponentActivity() {
         if (granted && state.dm.hasActiveWork()) DownloadService.start(this)
     }
 
+    private val dirPickerLauncher = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri ->
+        if (treeUri != null) {
+            try {
+                val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                contentResolver.takePersistableUriPermission(treeUri, flags)
+            } catch (e: Exception) {
+                AppLog.w("DirPicker", "持久化目录授权异常: " + e.message)
+            }
+            runOnUiThread { state.onCustomDirPicked(treeUri) }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val w = window
@@ -215,6 +227,15 @@ class MainActivity : ComponentActivity() {
             loginLauncher.launch(Intent(this, LoginActivity::class.java))
         } catch (e: Exception) {
             AppLog.w("Login", "打开登录页失败: " + e.message)
+        }
+    }
+
+    fun launchDirPicker(initial: android.net.Uri? = null) {
+        try {
+            dirPickerLauncher.launch(initial)
+        } catch (e: Exception) {
+            AppLog.w("DirPicker", "打开文件夹选择器失败: " + e.message)
+            runOnUiThread { state.toast("无法打开系统文件夹选择器") }
         }
     }
 

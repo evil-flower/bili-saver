@@ -220,6 +220,14 @@ private fun OptionsCard(state: AppState) {
     val c = state.cfg
     val dmOn = state.dmControlsOn
     BiliCard {
+        SettingRow(
+            title = "保存位置",
+            subtitle = state.currentDirDisplay,
+            modifier = Modifier.tap { state.openDirSelector() },
+        ) {
+            SoftButton("更换 ›", onClick = { state.openDirSelector() })
+        }
+        DividerLine(Modifier.padding(bottom = 12.dp))
         Text("下载内容", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = p.textSecondary)
         Spacer(Modifier.height(7.dp))
         Segmented(

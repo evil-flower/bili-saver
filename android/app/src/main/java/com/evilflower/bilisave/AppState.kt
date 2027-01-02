@@ -17,6 +17,7 @@ import com.evilflower.bilisave.data.ParseItem
 import com.evilflower.bilisave.data.ParseResult
 import com.evilflower.bilisave.data.QnItem
 import com.evilflower.bilisave.data.Quote
+import com.evilflower.bilisave.data.SavedDir
 import com.evilflower.bilisave.data.SizeRec
 import com.evilflower.bilisave.data.TaskUi
 import com.evilflower.bilisave.data.UpdateInfo
@@ -109,12 +110,25 @@ class AppState(val activity: MainActivity) {
         } catch (e: Exception) {
             JSONObject()
         }
+        val recentList = mutableListOf<SavedDir>()
+        val rArr = o.optJSONArray("recentDirs")
+        if (rArr != null) {
+            for (i in 0 until rArr.length()) {
+                val item = rArr.optJSONObject(i) ?: continue
+                val u = item.optString("uri", "").trim()
+                val l = item.optString("label", "").trim()
+                if (u.isNotEmpty() && l.isNotEmpty()) recentList.add(SavedDir(u, l))
+            }
+        }
         cfg = Cfg(
             threads = o.optInt("threads", 8),
             maxTask = o.optInt("maxTask", 2),
             qn = o.optInt("qn", 80),
             danmaku = o.optBoolean("danmaku", false),
             autoSave = o.optBoolean("autoSave", true),
+            customTreeUri = o.optString("customTreeUri", ""),
+            customDirLabel = o.optString("customDirLabel", ""),
+            recentDirs = recentList,
             codec = o.optString("codec", "auto").ifEmpty { "auto" },
             mode = o.optString("mode", "both").ifEmpty { "both" },
             danmakuMode = if (o.optString("danmakuMode", "burn") == "xml") "xml" else "burn",
@@ -144,6 +158,103 @@ class AppState(val activity: MainActivity) {
     fun setUpdatePrefs(noAuto: Boolean, noMinor: Boolean) {
         UpdateChecker.setAutoPrefs(activity, noAuto, noMinor)
         cfg = cfg.copy(updNoAuto = noAuto, updNoMinor = noMinor)
+    }
+
+    val currentDirDisplay: String
+        get() = when {
+            cfg.customTreeUri.isNotEmpty() -> cfg.customDirLabel.ifEmpty { "自定义目录" }
+            cfg.autoSave -> "Download/bili-saver"
+            else -> "应用私有目录"
+        }
+
+    val shortDirButtonLabel: String
+        get() {
+            val raw = when {
+                cfg.customTreeUri.isNotEmpty() -> cfg.customDirLabel.substringAfterLast('/').ifEmpty { cfg.customDirLabel }.ifEmpty { "自定义" }
+                cfg.autoSave -> "Download/bili-saver"
+                else -> "私有目录"
+            }
+            return if (raw.length > 14) raw.take(13) + "…" else raw
+        }
+
+    private fun serializeRecentDirs(list: List<SavedDir>): String {
+        val arr = JSONArray()
+        list.forEach { d ->
+            arr.put(JSONObject().put("uri", d.uri).put("label", d.label))
+        }
+        return arr.toString()
+    }
+
+    fun onCustomDirPicked(treeUri: Uri) {
+        val uriStr = treeUri.toString()
+        val label = DownloadManager.treeLabel(activity, treeUri).ifEmpty { "自定义目录" }
+        val updatedRecent = (listOf(SavedDir(uriStr, label)) + cfg.recentDirs.filterNot { it.uri == uriStr }).take(8)
+        dm.saveCustomDir(uriStr, label, serializeRecentDirs(updatedRecent))
+        cfg = cfg.copy(
+            autoSave = true,
+            customTreeUri = uriStr,
+            customDirLabel = label,
+            recentDirs = updatedRecent,
+        )
+        persistCfg()
+        toast("保存目录已设为：$label")
+    }
+
+    fun openDirSelector() {
+        val opts = mutableListOf<PickerOption>()
+        opts.add(PickerOption("__pick_new__", "＋ 选择文件夹…", "打开系统文件夹选择器（例如选择 b站缓存/冥想）"))
+        cfg.recentDirs.forEach { d ->
+            opts.add(PickerOption(d.uri, d.label, "自定义目录 · 点此一键切换"))
+        }
+        opts.add(PickerOption("__default__", "默认目录（Download/bili-saver）", "系统下载目录，相册与文件管理器直接可见"))
+        opts.add(PickerOption("__private__", "应用私有目录", "Android/data/com.evilflower.bilisave/files/bili-saver"))
+        val curSel = when {
+            cfg.customTreeUri.isNotEmpty() -> cfg.customTreeUri
+            cfg.autoSave -> "__default__"
+            else -> "__private__"
+        }
+        picker = PickerData(
+            title = "下载保存位置",
+            options = opts,
+            selected = curSel,
+            hint = "选过的自定义文件夹会自动记住，在解析页和设置页都可随时一键切换。",
+            onPick = { v ->
+                when (v) {
+                    "__pick_new__" -> {
+                        val initUri = cfg.customTreeUri.takeIf { it.isNotEmpty() }
+                            ?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                        activity.launchDirPicker(initUri)
+                    }
+                    "__default__" -> {
+                        dm.saveCustomDir("", "", serializeRecentDirs(cfg.recentDirs))
+                        cfg = cfg.copy(autoSave = true, customTreeUri = "", customDirLabel = "")
+                        persistCfg()
+                        toast("已恢复默认：Download/bili-saver")
+                    }
+                    "__private__" -> {
+                        dm.saveCustomDir("", "", serializeRecentDirs(cfg.recentDirs))
+                        cfg = cfg.copy(autoSave = false, customTreeUri = "", customDirLabel = "")
+                        persistCfg()
+                        toast("已切换至应用私有目录")
+                    }
+                    else -> {
+                        val hit = cfg.recentDirs.firstOrNull { it.uri == v }
+                        if (hit != null) {
+                            val reordered = listOf(hit) + cfg.recentDirs.filterNot { it.uri == v }
+                            dm.saveCustomDir(hit.uri, hit.label, serializeRecentDirs(reordered))
+                            cfg = cfg.copy(
+                                autoSave = true,
+                                customTreeUri = hit.uri,
+                                customDirLabel = hit.label,
+                                recentDirs = reordered,
+                            )
+                            persistCfg()
+                            toast("保存目录已切换为：${hit.label}")
+                        }
+                    }
+                }
+            },
+        )
     }
 
     // ---------------- 页面导航 ----------------
@@ -544,6 +655,8 @@ class AppState(val activity: MainActivity) {
             o.put("danmakuMode", if (cfg.danmakuMode == "xml") "xml" else "burn")
             o.put("dmOpacity", normOpacity(cfg.dmOpacity))
             o.put("dmArea", normArea(cfg.dmArea))
+            o.put("saveTreeUri", cfg.customTreeUri)
+            o.put("saveDirLabel", cfg.customDirLabel)
             o.put("title", it.task.ifEmpty { buildName(p, it) })
             o.put("sub", it.sub.ifEmpty { p.title })
             arr.put(o)
