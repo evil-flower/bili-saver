@@ -3,9 +3,12 @@ package com.evilflower.bilisave;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.database.Cursor;
+import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
+import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 
 import org.json.JSONArray;
@@ -52,6 +55,8 @@ public class DownloadManager {
         public String danmakuMode = "burn";  // 弹幕处理：xml 保存为 XML / burn 合成到视频内（默认）
         public int dmOpacity = 100;          // 合成弹幕的不透明度 10–100（%）
         public int dmArea = 50;              // 合成弹幕显示区域：画面顶部 10 / 25 / 50 / 75 / 100（%）
+        public String saveTreeUri = "";      // 任务快照：自定义 SAF 目录树 URI（空则走默认目录）
+        public String saveDirLabel = "";     // 任务快照：自定义目录显示名（如 b站缓存/冥想）
         public volatile String stage = "";   // merge 阶段细分：burn = 正在合成弹幕
         public volatile int mergePct = -1;   // 合并 / 合成进度 0–100（-1 表示未在进行）
         public long done, total;
@@ -77,6 +82,9 @@ public class DownloadManager {
     public int qn = 80;
     public boolean danmaku = false;
     public boolean autoSave = true;
+    public String customTreeUri = "";
+    public String customDirLabel = "";
+    public String recentDirsJson = "[]";
     public String codec = "auto";     // 视频编码偏好：auto / avc / hevc / av1
     public String mode = "both";      // 默认下载内容：both 视频+音频 / video 仅视频 / audio 仅音频
     public String danmakuMode = "burn"; // 弹幕处理：xml 保存为 XML / burn 合成到视频内（默认合成）
@@ -100,6 +108,9 @@ public class DownloadManager {
         qn = sp.getInt("qn", 80);
         danmaku = sp.getBoolean("danmaku", false);
         autoSave = sp.getBoolean("autoSave", true);
+        customTreeUri = sp.getString("customTreeUri", "");
+        customDirLabel = sp.getString("customDirLabel", "");
+        recentDirsJson = sp.getString("recentDirs", "[]");
         codec = normCodec(sp.getString("codec", "auto"));
         mode = normMode(sp.getString("mode", "both"));
         danmakuMode = normDmMode(sp.getString("danmakuMode", "burn"));
@@ -146,6 +157,8 @@ public class DownloadManager {
                 o.put("ep", t.ep);
                 o.put("qn", t.qn);
                 o.put("audioOnly", t.audioOnly);
+                o.put("saveTreeUri", t.saveTreeUri);
+                o.put("saveDirLabel", t.saveDirLabel);
                 JSONArray fs = new JSONArray();
                 for (String fp : t.files) if (fp != null && fp.length() > 0) fs.put(fp);
                 o.put("files", fs);
@@ -181,6 +194,8 @@ public class DownloadManager {
                 t.ep = o.optLong("ep");
                 t.qn = o.optInt("qn");
                 t.audioOnly = o.optBoolean("audioOnly");
+                t.saveTreeUri = o.optString("saveTreeUri", "");
+                t.saveDirLabel = o.optString("saveDirLabel", "");
                 JSONArray fs = o.optJSONArray("files");
                 if (fs != null) for (int j = 0; j < fs.length(); j++) {
                     String fp = fs.optString(j);
@@ -216,6 +231,18 @@ public class DownloadManager {
                 + " danmakuMode=" + danmakuMode + " dmOpacity=" + dmOpacity + " dmArea=" + dmArea);
     }
 
+    public void saveCustomDir(String treeUri, String dirLabel, String recentJson) {
+        customTreeUri = treeUri == null ? "" : treeUri.trim();
+        customDirLabel = dirLabel == null ? "" : dirLabel.trim();
+        recentDirsJson = (recentJson == null || recentJson.trim().isEmpty()) ? "[]" : recentJson.trim();
+        sp.edit()
+                .putString("customTreeUri", customTreeUri)
+                .putString("customDirLabel", customDirLabel)
+                .putString("recentDirs", recentDirsJson)
+                .apply();
+        AppLog.i("Config", "保存目录已更新 custom=" + (customTreeUri.length() > 0));
+    }
+
     static String normCodec(String c) {
         return "av1".equals(c) || "avc".equals(c) || "hevc".equals(c) ? c : "auto";
     }
@@ -248,6 +275,13 @@ public class DownloadManager {
             o.put("qnName", BiliApi.qualityName(qn));
             o.put("danmaku", danmaku);
             o.put("autoSave", autoSave);
+            o.put("customTreeUri", customTreeUri);
+            o.put("customDirLabel", customDirLabel);
+            try {
+                o.put("recentDirs", new JSONArray(recentDirsJson));
+            } catch (Exception ignored) {
+                o.put("recentDirs", new JSONArray());
+            }
             o.put("codec", codec);
             o.put("mode", mode);
             o.put("danmakuMode", danmakuMode);
@@ -259,7 +293,10 @@ public class DownloadManager {
             o.put("uname", uname);
             o.put("face", face);
             o.put("faceLocal", face.length() > 0 ? AvatarCache.dataUrl(ctx) : "");
-            o.put("dir", "Download/bili-saver");
+            String curDir = customTreeUri.length() > 0
+                    ? (customDirLabel.length() > 0 ? customDirLabel : "自定义目录")
+                    : (autoSave ? "Download/bili-saver" : "应用私有目录");
+            o.put("dir", curDir);
             // 版本号一律从安装包读，避免代码里写死和 build.gradle 对不上
             String ver = "?";
             try {
@@ -334,6 +371,8 @@ public class DownloadManager {
                 t.danmakuMode = normDmMode(it.optString("danmakuMode", danmakuMode));
                 t.dmOpacity = normOpacity(it.optInt("dmOpacity", dmOpacity));
                 t.dmArea = normArea(it.optInt("dmArea", dmArea));
+                t.saveTreeUri = it.has("saveTreeUri") ? it.optString("saveTreeUri", "") : customTreeUri;
+                t.saveDirLabel = it.has("saveDirLabel") ? it.optString("saveDirLabel", "") : customDirLabel;
                 t.total = 0;
                 AppLog.i("Task", "加入任务 " + t.id + " kind=" + t.kind + " bvid=" + t.bvid
                         + " cid=" + t.cid + " ep=" + t.ep + " qn=" + t.qn + " audioOnly=" + t.audioOnly
@@ -385,6 +424,8 @@ public class DownloadManager {
             t.sub = "自定义下载";
             t.quality = "直链";
             t.qn = 0;
+            t.saveTreeUri = customTreeUri;
+            t.saveDirLabel = customDirLabel;
             tasks.put(t.id, t);
             AppLog.i("Task", "加入任务 " + t.id + " kind=url host=" + AppLog.host(u));
             submit(t);
@@ -666,21 +707,21 @@ public class DownloadManager {
             } else if (mergedDirect) {
                 // 已直接写入下载目录：t.filePath / t.uri / t.files 均已填好
             } else if (separate) {
-                String[] r1 = export(vFile, base + "_视频.mp4", "video/mp4");
-                String[] r2 = export(aFile, base + "_音频.m4a", "audio/mp4");
+                String[] r1 = export(t, vFile, base + "_视频.mp4", "video/mp4");
+                String[] r2 = export(t, aFile, base + "_音频.m4a", "audio/mp4");
                 t.filePath = r1[0];
                 t.uri = r1[1];
                 trackExported(t, r1);
                 trackExported(t, r2);
                 t.note = "合并失败，已分轨保存（视频 + 音频）";
             } else if (t.audioOnly || resultFile == null || resultFile.getName().endsWith(".m4a")) {
-                String[] res = export(resultFile, base + ".m4a", "audio/mp4");
+                String[] res = export(t, resultFile, base + ".m4a", "audio/mp4");
                 t.filePath = res[0];
                 t.uri = res[1];
                 trackExported(t, res);
             } else {
                 boolean flvOut = outExt.equals(".flv");
-                String[] res = export(resultFile, base + outExt,
+                String[] res = export(t, resultFile, base + outExt,
                         flvOut ? "video/x-flv" : "video/mp4");
                 t.filePath = res[0];
                 t.uri = res[1];
@@ -696,7 +737,7 @@ public class DownloadManager {
                     if (dmXml == null) dmXml = BiliApi.danmaku(t.cid);
                     if (dmXml != null && dmXml.length() > 100) {
                         try {
-                            String xmlUri = exportText(dmXml.getBytes("UTF-8"), safe(t.name) + ".xml", "text/xml");
+                            String xmlUri = exportText(t, dmXml.getBytes("UTF-8"), safe(t.name) + ".xml", "text/xml");
                             if (xmlUri != null && xmlUri.length() > 0) {
                                 t.files.add(xmlUri);
                                 dmNote = burnFailed ? "弹幕合成失败，已保存 XML" : "已附带弹幕";
@@ -773,7 +814,7 @@ public class DownloadManager {
         }
         if (t.cancelled) throw new Exception("已取消");
         String fn = (t.fileName == null || t.fileName.length() == 0) ? guessFileName(t.url) : t.fileName;
-        String[] res = export(raw, fn, mimeOf(fn));
+        String[] res = export(t, raw, fn, mimeOf(fn));
         t.filePath = res[0];
         t.uri = res[1];
         trackExported(t, res);
@@ -806,6 +847,96 @@ public class DownloadManager {
         }
     }
 
+    public static String treeLabel(Context ctx, Uri treeUri) {
+        if (treeUri == null) return "";
+        try {
+            String docId = DocumentsContract.getTreeDocumentId(treeUri);
+            if (docId != null && docId.length() > 0) {
+                if (docId.startsWith("primary:")) {
+                    String sub = docId.substring("primary:".length());
+                    return sub.length() == 0 ? "内部存储根目录" : sub;
+                }
+                int colon = docId.indexOf(':');
+                if (colon >= 0 && colon < docId.length() - 1) {
+                    return docId.substring(colon + 1);
+                }
+                return docId;
+            }
+        } catch (Exception ignored) {}
+        String seg = treeUri.getLastPathSegment();
+        return (seg == null || seg.length() == 0) ? "自定义目录" : seg;
+    }
+
+    private String queryDisplayName(Uri docUri, String fallback) {
+        if (docUri == null) return fallback;
+        Cursor c = null;
+        try {
+            c = ctx.getContentResolver().query(docUri,
+                    new String[]{DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null);
+            if (c != null && c.moveToFirst()) {
+                String n = c.getString(0);
+                if (n != null && n.length() > 0) return n;
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (c != null) try { c.close(); } catch (Exception ignored) {}
+        }
+        return fallback;
+    }
+
+    private void scanCustomDocIfPrimary(String treeUriStr, String actualName, String mime) {
+        try {
+            Uri treeUri = Uri.parse(treeUriStr);
+            String docId = DocumentsContract.getTreeDocumentId(treeUri);
+            if (docId != null && docId.startsWith("primary:")) {
+                String sub = docId.substring("primary:".length());
+                File root = Environment.getExternalStorageDirectory();
+                File dir = sub.length() == 0 ? root : new File(root, sub);
+                File target = new File(dir, actualName);
+                if (target.exists()) {
+                    MediaScannerConnection.scanFile(ctx,
+                            new String[]{target.getAbsolutePath()},
+                            (mime != null && mime.length() > 0) ? new String[]{mime} : null,
+                            null);
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private static String fmtDirPrefix(String label) {
+        String l = label == null ? "" : label.trim();
+        while (l.startsWith("/")) l = l.substring(1);
+        while (l.endsWith("/")) l = l.substring(0, l.length() - 1);
+        return "/" + (l.length() == 0 ? "自定义目录" : l);
+    }
+
+    private Uri createCustomDoc(String treeUriStr, String fileName, String fallbackMime) throws Exception {
+        if (treeUriStr == null || treeUriStr.length() == 0) return null;
+        Uri treeUri = Uri.parse(treeUriStr);
+        String treeDocId = DocumentsContract.getTreeDocumentId(treeUri);
+        Uri parentDoc = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId);
+        String docMime = mimeOf(fileName);
+        if ("application/octet-stream".equals(docMime) && fallbackMime != null && fallbackMime.length() > 0) {
+            docMime = fallbackMime;
+        }
+        return DocumentsContract.createDocument(ctx.getContentResolver(), parentDoc, docMime, fileName);
+    }
+
+    private boolean deleteContentUri(Uri u) {
+        if (u == null) return false;
+        try {
+            if (DocumentsContract.isDocumentUri(ctx, u)) {
+                return DocumentsContract.deleteDocument(ctx.getContentResolver(), u);
+            }
+        } catch (Exception ignored) {}
+        try {
+            ctx.getContentResolver().delete(u, null, null);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     /** 取消时丢弃已直接写入下载目录的文件（避免取消的任务留下孤儿文件） */
     private void discardDirect(Task t) {
         if (t == null) return;
@@ -813,7 +944,7 @@ public class DownloadManager {
             if (f == null || f.length() == 0) continue;
             try {
                 if (f.startsWith("content://")) {
-                    ctx.getContentResolver().delete(Uri.parse(f), null, null);
+                    deleteContentUri(Uri.parse(f));
                 } else {
                     String p = f.startsWith("file://") ? f.substring(7) : f;
                     if (p.startsWith("/")) {
@@ -829,11 +960,44 @@ public class DownloadManager {
     }
 
     /**
-     * 合并并直接写入下载目录（Android 10+ 写 MediaStore 文件描述符；旧系统/不保存到下载目录写普通文件）。
+     * 合并并直接写入下载目录（自定义 SAF 目录 / Android 10+ MediaStore / 普通文件）。
      * 成功时填好 t.filePath / t.uri / t.files 并返回 true；失败返回 false 由调用方回退到临时文件合并。
      */
     private boolean tryMergeDirect(Task t, String base, String vPath, String aPath) {
         String fileName = base + ".mp4";
+        String customTree = (t != null && t.saveTreeUri != null) ? t.saveTreeUri.trim() : "";
+        if (customTree.length() > 0) {
+            Uri uri = null;
+            android.os.ParcelFileDescriptor pfd = null;
+            try {
+                uri = createCustomDoc(customTree, fileName, "video/mp4");
+                if (uri == null) return false;
+                pfd = ctx.getContentResolver().openFileDescriptor(uri, "rw");
+                if (pfd == null) {
+                    deleteContentUri(uri);
+                    return false;
+                }
+                boolean ok = Muxer.mergeToFd(vPath, aPath, pfd.getFileDescriptor(), pct -> t.mergePct = pct);
+                try { pfd.close(); } catch (Exception ignored) {}
+                pfd = null;
+                if (!ok) {
+                    deleteContentUri(uri);
+                    return false;
+                }
+                String actual = queryDisplayName(uri, fileName);
+                scanCustomDocIfPrimary(customTree, actual, "video/mp4");
+                t.filePath = fmtDirPrefix(t.saveDirLabel) + "/" + actual;
+                t.uri = uri.toString();
+                t.files.add(uri.toString());
+                AppLog.i("Task", "合并完成并直接写入自定义目录 " + actual);
+                return true;
+            } catch (Throwable e) {
+                AppLog.w("Task", "直接合并写入自定义目录失败，回退临时文件: " + e.getClass().getSimpleName());
+                try { if (pfd != null) pfd.close(); } catch (Exception ignored) {}
+                try { if (uri != null) deleteContentUri(uri); } catch (Exception ignored) {}
+                return false;
+            }
+        }
         if (autoSave && Build.VERSION.SDK_INT >= 29) {
             Uri uri = null;
             android.os.ParcelFileDescriptor pfd = null;
@@ -918,6 +1082,40 @@ public class DownloadManager {
      */
     private boolean tryBurnDirect(Task t, String base, String srcPath, String xml) {
         String fileName = base + ".mp4";
+        String customTree = (t != null && t.saveTreeUri != null) ? t.saveTreeUri.trim() : "";
+        if (customTree.length() > 0) {
+            Uri uri = null;
+            android.os.ParcelFileDescriptor pfd = null;
+            try {
+                uri = createCustomDoc(customTree, fileName, "video/mp4");
+                if (uri == null) return false;
+                pfd = ctx.getContentResolver().openFileDescriptor(uri, "rw");
+                if (pfd == null) {
+                    deleteContentUri(uri);
+                    return false;
+                }
+                boolean ok = Burner.burnToFd(srcPath, xml, pfd.getFileDescriptor(), t.dmOpacity, t.dmArea,
+                        pct -> t.mergePct = pct, () -> t.cancelled);
+                try { pfd.close(); } catch (Exception ignored) {}
+                pfd = null;
+                if (!ok || t.cancelled) {
+                    deleteContentUri(uri);
+                    return false;
+                }
+                String actual = queryDisplayName(uri, fileName);
+                scanCustomDocIfPrimary(customTree, actual, "video/mp4");
+                t.filePath = fmtDirPrefix(t.saveDirLabel) + "/" + actual;
+                t.uri = uri.toString();
+                t.files.add(uri.toString());
+                AppLog.i("Task", "弹幕合成完成并直接写入自定义目录 " + actual);
+                return true;
+            } catch (Throwable e) {
+                AppLog.w("Task", "直接合成写入自定义目录失败，回退临时文件: " + e.getClass().getSimpleName());
+                try { if (pfd != null) pfd.close(); } catch (Exception ignored) {}
+                try { if (uri != null) deleteContentUri(uri); } catch (Exception ignored) {}
+                return false;
+            }
+        }
         if (autoSave && Build.VERSION.SDK_INT >= 29) {
             Uri uri = null;
             android.os.ParcelFileDescriptor pfd = null;
@@ -1041,7 +1239,33 @@ public class DownloadManager {
     // ------------------------------------------------------------ 导出到系统下载目录
 
     /** 返回 {显示路径, uri} */
-    private String[] export(File src, String fileName, String mime) throws Exception {
+    private String[] export(Task t, File src, String fileName, String mime) throws Exception {
+        String customTree = (t != null && t.saveTreeUri != null) ? t.saveTreeUri.trim() : "";
+        if (customTree.length() > 0) {
+            Uri uri = null;
+            try {
+                uri = createCustomDoc(customTree, fileName, mime);
+                if (uri != null) {
+                    try (OutputStream os = ctx.getContentResolver().openOutputStream(uri);
+                         InputStream in = new java.io.FileInputStream(src)) {
+                        if (os == null) throw new Exception("无法打开自定义目录输出流");
+                        byte[] buf = new byte[256 * 1024];
+                        int n;
+                        while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+                    }
+                    String actual = queryDisplayName(uri, fileName);
+                    scanCustomDocIfPrimary(customTree, actual, mime);
+                    return new String[]{fmtDirPrefix(t.saveDirLabel) + "/" + actual, uri.toString()};
+                }
+            } catch (Exception e) {
+                if (uri != null) deleteContentUri(uri);
+                AppLog.w("Task", "自定义目录导出失败，回退默认目录: " + e.getClass().getSimpleName());
+                if (t != null) {
+                    String tip = "自定义目录不可写，已存至默认目录";
+                    t.note = (t.note == null || t.note.length() == 0) ? tip : (t.note + " · " + tip);
+                }
+            }
+        }
         if (!autoSave) {
             File outDir = ctx.getExternalFilesDir("bili-saver");
             if (outDir == null) outDir = new File(ctx.getFilesDir(), "bili-saver");
@@ -1082,7 +1306,23 @@ public class DownloadManager {
         }
     }
 
-    private String exportText(byte[] data, String fileName, String mime) throws Exception {
+    private String exportText(Task t, byte[] data, String fileName, String mime) throws Exception {
+        String customTree = (t != null && t.saveTreeUri != null) ? t.saveTreeUri.trim() : "";
+        if (customTree.length() > 0) {
+            Uri uri = null;
+            try {
+                uri = createCustomDoc(customTree, fileName, mime);
+                if (uri != null) {
+                    try (OutputStream os = ctx.getContentResolver().openOutputStream(uri)) {
+                        if (os == null) throw new Exception("无法打开输出流");
+                        os.write(data);
+                    }
+                    return uri.toString();
+                }
+            } catch (Exception e) {
+                if (uri != null) deleteContentUri(uri);
+            }
+        }
         if (Build.VERSION.SDK_INT >= 29) {
             ContentValues cv = new ContentValues();
             cv.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName);
@@ -1232,8 +1472,7 @@ public class DownloadManager {
                 boolean ok = false;
                 try {
                     if (target.startsWith("content://")) {
-                        int n = ctx.getContentResolver().delete(Uri.parse(target), null, null);
-                        // n==0 通常表示已被用户手动删掉，也视为清理成功
+                        deleteContentUri(Uri.parse(target));
                         ok = true;
                     } else {
                         File f = new File(target.startsWith("file://") ? target.substring(7) : target);

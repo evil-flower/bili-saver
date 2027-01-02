@@ -93,8 +93,16 @@ fun SettingsScreen(state: AppState, modifier: Modifier = Modifier) {
                     Stepper(c.maxTask, 1, 4) { v -> state.updateCfg { it.copy(maxTask = v) } }
                 }
                 DividerLine()
-                SettingRow("保存到系统「下载」目录", "Download/bili-saver，相册和文件管理器可见") {
-                    BiliSwitch(c.autoSave, onChange = { v -> state.updateCfg { it.copy(autoSave = v) } })
+                SettingRow(
+                    "保存目录",
+                    when {
+                        c.customTreeUri.isNotEmpty() -> "自定义：${state.currentDirDisplay}"
+                        c.autoSave -> "默认：Download/bili-saver（相册和文件管理器可见）"
+                        else -> "应用私有目录：Android/data/…/bili-saver"
+                    },
+                    modifier = Modifier.tap { state.openDirSelector() },
+                ) {
+                    SoftButton(state.shortDirButtonLabel + " ›", onClick = { state.openDirSelector() })
                 }
                 DividerLine()
                 SettingRow(

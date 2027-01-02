@@ -438,9 +438,17 @@ fun CustomDlScreen(state: AppState, modifier: Modifier = Modifier) {
                 BiliTextField(state.cdlUrl, { state.cdlUrl = it }, "粘贴文件直链，如 https://…/file.zip", maxLength = 2048)
                 Spacer(Modifier.height(10.dp))
                 BiliTextField(state.cdlName, { state.cdlName = it }, "文件名（可选，留空按链接自动取名）", maxLength = 120)
+                Spacer(Modifier.height(6.dp))
+                SettingRow(
+                    title = "保存位置",
+                    subtitle = state.currentDirDisplay,
+                    modifier = Modifier.tap { state.openDirSelector() },
+                ) {
+                    SoftButton("更换 ›", onClick = { state.openDirSelector() })
+                }
                 Text(
-                    "支持任意 http/https 文件直链：多线程分段、断点续传、后台通知下载；完成后保存在 Download/bili-saver，可在「下载」页打开、分享或删除。",
-                    fontSize = 11.5.sp, lineHeight = 17.sp, color = p.textTertiary, modifier = Modifier.padding(top = 10.dp),
+                    "支持任意 http/https 文件直链：多线程分段、断点续传、后台通知下载；完成后保存在 ${state.currentDirDisplay}，可在「下载」页打开、分享或删除。",
+                    fontSize = 11.5.sp, lineHeight = 17.sp, color = p.textTertiary, modifier = Modifier.padding(top = 6.dp),
                 )
                 Spacer(Modifier.height(12.dp))
                 PrimaryButton(

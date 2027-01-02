@@ -78,12 +78,17 @@ data class TaskUi(
     val finishedLike: Boolean get() = status == "done" || status == "error" || status == "cancel"
 }
 
+data class SavedDir(val uri: String, val label: String)
+
 data class Cfg(
     val threads: Int = 8,
     val maxTask: Int = 2,
     val qn: Int = 80,
     val danmaku: Boolean = false,
     val autoSave: Boolean = true,
+    val customTreeUri: String = "",
+    val customDirLabel: String = "",
+    val recentDirs: List<SavedDir> = emptyList(),
     val codec: String = "auto",
     val mode: String = "both",
     val danmakuMode: String = "burn",
